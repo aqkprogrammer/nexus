@@ -65,7 +65,7 @@ export function Home() {
             <>
               <CheckCircle2 size={34} strokeWidth={1.4} className="text-good" />
               <h1 className="display mt-3 text-[34px] leading-tight text-ink">{safe > 0 ? <>You can safely free {bytes(safe)}</> : "Nothing needs cleaning"}</h1>
-              <p className="mt-1 max-w-md text-soft">{safe > 0 ? `Caches, logs and temporary files that apps recreate. You will see every item first.${mode === "trash" ? " They go to the Trash, and the space returns when you empty it." : ""}` : "No low-risk clutter was found."}</p>
+              <p className="mt-1 max-w-lg text-balance text-soft">{safe > 0 ? `Caches, logs and temporary files that apps recreate. You will see every item first.${mode === "trash" ? " They go to the Trash, and the space returns when you empty it." : ""}` : "No low-risk clutter was found."}</p>
               <div className="mt-5 flex gap-2">
                 {safe > 0 && <Button variant="primary" onClick={review}>See what will be removed</Button>}
                 <Button icon={RadarIcon} onClick={scan}>Scan again</Button>

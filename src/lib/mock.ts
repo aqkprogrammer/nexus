@@ -20,7 +20,7 @@ export async function mockListen(event: string, handler: (payload: unknown) => v
 const fresh = new URLSearchParams(window.location.search).has("fresh");
 
 let settings: T.Settings = {
-  onboarded: !fresh, mode: fresh ? "simple" : "pro", keepRunning: true, menuBar: "icon", alertLowSpace: true, alertGrowth: true,
+  onboarded: !fresh, mode: "pro", keepRunning: true, menuBar: "icon", alertLowSpace: true, alertGrowth: true,
   alertPressure: true, alertRunaway: true, alertFreePercent: 10, theme: "nexus", accent: "cyan", animation: "full", approvedRoots: fresh ? [] : ["/Users/demo", "/Applications"],
   exclusions: ["/Users/demo/Library/CloudStorage"], scanFrequency: "manual", notifications: true, cleanupMode: "trash",
   dryRun: false, tempMinAgeDays: 3, oldFileMonths: 12, recordHistory: true, retentionDays: 180, launchAtLogin: false,
@@ -379,9 +379,16 @@ export async function mockInvoke(command: string, args: Record<string, unknown> 
     case "take_pending_route": case "crash_log": return null;
     case "list_alerts": return fresh ? [] : [{ id: 1, ts: Date.now() - 7_200_000, kind: "growth", title: "Something is filling your disk", detail: "6.2 GB used in the last hour. Scan to see where it went.", route: "changes" }] satisfies T.Alert[];
     case "list_snapshots": return fresh ? [] : [0, 1, 7, 31].map((d, i) => ({ id: 10 - i, takenAt: Date.now() - d * 86_400_000 - 280_000, full: true })) satisfies T.SnapshotRow[];
-    case "compare_snapshots": return changeReport;
+    case "compare_snapshots": {
+      const age = [0, 1, 7, 31][10 - (args.from as number)] ?? 7;
+      return { ...changeReport, from: changeReport.to - age * 86_400_000 } satisfies T.ChangeReport;
+    }
     case "get_developer_report": return developerReport;
-    case "measure_freeable": await pause(400); return 3.4 * GB;
+    case "measure_freeable": {
+      await pause(300);
+      const size = developerReport.projects.flatMap((p) => p.artifacts).find((a) => a.path === args.path)?.size ?? 0;
+      return Math.round(size * 0.6);
+    }
     case "restore_items": return { restored: 3, bytes: 3.8 * GB, failures: [] } satisfies T.RestoreResult;
     case "start_storage_scan": setTimeout(runStorageScan, 100); return null;
     case "get_storage_summary": return scanSummary;

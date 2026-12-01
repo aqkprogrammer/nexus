@@ -207,9 +207,8 @@ export function CommandPalette() {
       { id: "scan", label: "Scan storage", hint: "Action", icon: RadarIcon, run: () => { navigate("storage"); void useStorage.getState().start(false); } },
       { id: "clean", label: "Scan for cleanup", hint: "Action", icon: RadarIcon, run: () => { navigate("cleaner"); void useCleaner.getState().start(); } },
       { id: "am", label: "Open Activity Monitor", hint: "Action", icon: Cpu, run: () => void api.openActivityMonitor() },
-      ...["nexus", "arctic", "violet", "obsidian", "holographic"].map((theme) => ({
-        id: `theme-${theme}`, label: `Theme: ${theme[0].toUpperCase()}${theme.slice(1)}`, hint: "Appearance", icon: Palette,
-        run: () => void updateSettings({ theme }),
+      ...[["system", "Match macOS"], ["light", "Daylight"], ["nexus", "NEXUS Dark"], ["arctic", "Arctic Blue"], ["violet", "Cyber Violet"], ["obsidian", "Obsidian"], ["holographic", "Holographic"]].map(([theme, name]) => ({
+        id: `theme-${theme}`, label: `Theme: ${name}`, hint: "Appearance", icon: Palette, run: () => void updateSettings({ theme }),
       })),
     ];
     const needle = query.trim().toLowerCase();

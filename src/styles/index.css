@@ -186,6 +186,8 @@ button {
   outline-offset: 2px;
 }
 
+/* Dialog containers take focus for the keyboard, but are not controls. */
+[tabindex="-1"]:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {

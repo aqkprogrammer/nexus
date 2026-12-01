@@ -10,7 +10,9 @@ Tauri 2 · Rust · React 19 · TypeScript · SQLite · macOS 13.3+
 
 </div>
 
-![NEXUS Command Center](docs/screenshots/02-command-center.webp)
+| Simple mode | Pro mode |
+| --- | --- |
+| ![Simple Home with one answer](docs/screenshots/home-answer.webp) | ![Command Center](docs/screenshots/02-command-center.webp) |
 
 NEXUS runs entirely on your Mac. There is no account, server or analytics, and file contents never leave the machine. Scanning changes nothing, and nothing is removed without a preview you confirm.
 
@@ -71,15 +73,21 @@ Across the app: command palette and global search (`⌘K`), keyboard shortcuts, 
 
 ### 1. First run
 
-Nothing is read until you approve it. The dashboard works with no folder access at all.
+Nothing is read until you approve it. New users start in Simple mode: one button, one answer.
 
-| Choose what NEXUS may read | Live Command Center |
+| 1. Choose what NEXUS may read | 2. One button |
 | --- | --- |
-| ![Folder approval on first launch](docs/screenshots/01-welcome.webp) | ![Command Center](docs/screenshots/02-command-center.webp) |
+| ![Folder approval on first launch](docs/screenshots/01-welcome.webp) | ![Scan my Mac](docs/screenshots/home-start.webp) |
 
-Every metric card shows its current value, a history chart, a status and when it was last updated. A value the Mac doesn't report reads "Unavailable", as CPU temperature does here, rather than an invented number.
+| 3. Scanning | 4. One answer |
+| --- | --- |
+| ![Scan in progress](docs/screenshots/home-scanning.webp) | ![What you can safely free](docs/screenshots/home-answer.webp) |
 
-![Live metric cards and NEXUS AI summary](docs/screenshots/03-live-metrics.webp)
+Pro mode shows every screen. Each metric card has its current value, a history chart, a status and when it was last updated. A value the Mac doesn't report reads "Unavailable", as CPU temperature does here, rather than an invented number.
+
+| Command Center | Live metrics |
+| --- | --- |
+| ![Command Center](docs/screenshots/02-command-center.webp) | ![Live metric cards](docs/screenshots/03-live-metrics.webp) |
 
 ### 2. Understand your storage
 
@@ -121,9 +129,11 @@ Every destructive action in the app uses this same flow. You always see exactly 
 | --- | --- |
 | ![Deletion preview dialog](docs/screenshots/19-deletion-preview.webp) | ![Hold-to-confirm button in progress](docs/screenshots/20-hold-to-confirm.webp) |
 
-| 7. Space recovered | 8. Optimization Center |
+| 7. Stop at any time | 8. Result, with Undo in History |
 | --- | --- |
-| ![Cleanup result](docs/screenshots/21-cleanup-complete.webp) | ![Prioritized actions and optimization score](docs/screenshots/14-optimization-center.webp) |
+| ![Running cleanup with Stop](docs/screenshots/cleanup-running.webp) | ![Cleanup result](docs/screenshots/21-cleanup-complete.webp) |
+
+![Optimization Center](docs/screenshots/14-optimization-center.webp)
 
 ### 4. Remove duplicates
 
@@ -159,7 +169,7 @@ Telemetry updates every two seconds. Memory is judged by the kernel's pressure s
 
 NEXUS AI only proposes. Each recommendation opens the screen where you review and confirm, and it can't delete, stop or change anything itself.
 
-| NEXUS AI | Scan History |
+| NEXUS AI | History and Undo |
 | --- | --- |
 | ![Recommendations](docs/screenshots/32-nexus-ai.webp) | ![Trends and cleanup log](docs/screenshots/33-scan-history.webp) |
 
@@ -173,6 +183,14 @@ NEXUS AI only proposes. Each recommendation opens the screen where you review an
 | --- | --- |
 | ![Cleanup settings](docs/screenshots/36-settings-cleanup.webp) | ![Command palette](docs/screenshots/37-command-palette.webp) |
 
+| Daylight | Daylight: What Changed |
+| --- | --- |
+| ![Daylight theme](docs/screenshots/theme-light.webp) | ![What Changed in Daylight](docs/screenshots/theme-light-changes.webp) |
+
+| Daylight: storage | Clearing history asks first |
+| --- | --- |
+| ![Storage in Daylight](docs/screenshots/theme-light-storage.webp) | ![Clear history confirmation](docs/screenshots/clear-history-confirm.webp) |
+
 | Arctic Blue | Cyber Violet |
 | --- | --- |
 | ![Arctic Blue theme](docs/screenshots/theme-arctic.webp) | ![Cyber Violet theme](docs/screenshots/theme-violet.webp) |
@@ -181,13 +199,23 @@ NEXUS AI only proposes. Each recommendation opens the screen where you review an
 | --- | --- |
 | ![Obsidian theme](docs/screenshots/theme-obsidian.webp) | ![Holographic theme](docs/screenshots/theme-holographic.webp) |
 
-### 9. Always on
+### 9. Always on, What Changed and Developer
 
 Closing the window removes it and its web process, and NEXUS keeps watching from the menu bar. **What Changed** compares folder sizes between scans and names the deepest folders responsible, without counting the same bytes twice. Folders only one scan could see are left out rather than reported as growth. Scheduled scans read every file; quick rescans reuse settled folders and are labelled as approximate.
 
 **Undo** restores an item only if it is the same one that was moved and nothing has taken its place. It covers items moved to the Trash, until the Trash is emptied. Permanent deletions cannot be undone.
 
-> The screenshots above predate Simple mode, the light theme and these screens.
+| What Changed | History and Undo |
+| --- | --- |
+| ![Folders that grew and shrank](docs/screenshots/what-changed.webp) | ![Cleanup log with Undo](docs/screenshots/33-scan-history.webp) |
+
+| Developer | Reviewing a project |
+| --- | --- |
+| ![Projects and what they would free](docs/screenshots/developer.webp) | ![Selected project](docs/screenshots/developer-selected.webp) |
+
+| Alerts | Menu bar and background |
+| --- | --- |
+| ![Alert settings](docs/screenshots/settings-alerts.webp) | ![Menu bar settings](docs/screenshots/settings-menu-bar.webp) |
 
 ## Tech stack
 
@@ -506,7 +534,7 @@ The look aims for an Apple-quality control room: deep navy surfaces, a restraine
 
 | Element | Detail |
 | --- | --- |
-| Themes | NEXUS Dark (default), Arctic Blue, Cyber Violet, Obsidian, Holographic |
+| Themes | Match macOS, Daylight, NEXUS Dark (default), Arctic Blue, Cyber Violet, Obsidian, Holographic |
 | Accents | Cyan, blue, violet, magenta, emerald |
 | Type | Inter for the interface, Space Grotesk for headings, JetBrains Mono for metrics |
 | Surfaces | Layered panels with a gradient edge, defined as CSS variables on the root element |
@@ -631,6 +659,14 @@ pnpm dev
 
 This opens the interface in a browser at `http://localhost:1420` with demo data from `src/lib/mock.ts`, and a banner says so. Add `?fresh` to the URL to preview first run.
 
+### Refresh the screenshots
+
+With `pnpm dev` running and Google Chrome installed:
+
+```bash
+node scripts/capture.mjs
+```
+
 ### Troubleshooting
 
 If `rustc` fails with a `dyld` "Symbol not found" error, Homebrew's Rust and LLVM are out of step:
@@ -735,6 +771,7 @@ nexus/
 │       ├── duplicates.rs       Hashing pipeline
 │       ├── advisor.rs          Recommendation rules
 │       └── db.rs               Persistence
+├── scripts/capture.mjs        Screenshot capture
 ├── e2e/                        Real-app smoke test
 └── docs/                       Architecture notes and screenshots
 ```
