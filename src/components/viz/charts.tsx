@@ -14,7 +14,7 @@ function ChartTooltip({ active, payload, label, format, labelFormat }: {
   if (!active || !payload?.length) return null;
   return (
     <div className="rounded-lg border border-[var(--line-strong)] bg-[var(--panel-solid)] px-2.5 py-2 shadow-xl">
-      <div className="mono text-[10px] text-faint">{label != null ? labelFormat(label) : ""}</div>
+      <div className="mono text-[11px] text-faint">{label != null ? labelFormat(label) : ""}</div>
       {payload.map((entry) => (
         <div key={entry.dataKey} className="mt-1 flex items-center gap-2 text-xs">
           <span className="size-2 rounded-sm" style={{ background: entry.color }} />

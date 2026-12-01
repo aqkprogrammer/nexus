@@ -158,7 +158,7 @@ pub fn cleaner(report: &mut CleanerReport, removed: &Removed) {
 pub fn duplicates(report: &mut DuplicateReport, removed: &Removed) {
     for group in &mut report.groups {
         group.files.retain(|file| !removed.covers(Path::new(&file.path)));
-        group.recoverable = group.size * (group.files.len() as u64).saturating_sub(1);
+        crate::duplicates::refresh(group);
     }
     report.groups.retain(|group| group.files.len() > 1);
     report.recoverable = report.groups.iter().map(|g| g.recoverable).sum();
@@ -194,6 +194,7 @@ mod tests {
             home: home.clone(),
             old_file_months: 12,
             cache: None,
+            settle_secs: 0,
         };
         let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
         let (result, _) = scanner::run(options, &CancelToken::default(), &pool, |_| {});
@@ -326,7 +327,7 @@ mod tests {
     fn a_duplicate_group_disappears_once_one_copy_is_left() {
         use crate::duplicates::{DuplicateFile, DuplicateGroup, DuplicateReport};
         use crate::storage::classify::FileKind;
-        let file = |path: &str| DuplicateFile { path: path.into(), name: path.into(), modified: 0, created: 0 };
+        let file = |path: &str| DuplicateFile { path: path.into(), name: path.into(), modified: 0, created: 0, family: None, frees: 100 };
         let group = |id: &str, files| DuplicateGroup {
             id: id.into(),
             hash: id.into(),

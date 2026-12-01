@@ -133,7 +133,7 @@ export interface ExecResult {
   itemsFailed: number; itemsSkipped: number; failures: { path: string; reason: string }[];
 }
 
-export interface DuplicateFile { path: string; name: string; modified: number; created: number }
+export interface DuplicateFile { path: string; name: string; modified: number; created: number; family: number | null; frees: number }
 export interface DuplicateGroup {
   id: string; hash: string; size: number; kind: FileKind; recoverable: number; files: DuplicateFile[];
 }
@@ -167,14 +167,30 @@ export interface ScanRow {
 export interface CleanupRun {
   id: number; source: string; startedAt: number; finishedAt: number; dryRun: boolean; mode: string; status: string;
   bytesFreed: number; bytesTrashed: number; itemsOk: number; itemsFailed: number; itemsSkipped: number;
+  bytesRestored: number; restorable: number;
 }
-export interface CleanupLogItem { path: string; size: number; action: string; outcome: string; detail: string | null }
+export interface CleanupLogItem { id: number; trashedTo: string | null; identity: string | null; path: string; size: number; action: string; outcome: string; detail: string | null }
 
 export interface Settings {
-  onboarded: boolean; theme: string; accent: string; animation: string; approvedRoots: string[]; exclusions: string[];
+  onboarded: boolean; mode: string; keepRunning: boolean; menuBar: string; alertLowSpace: boolean; alertGrowth: boolean;
+  alertPressure: boolean; alertRunaway: boolean; alertFreePercent: number; theme: string; accent: string; animation: string; approvedRoots: string[]; exclusions: string[];
   scanFrequency: string; notifications: boolean; cleanupMode: string; dryRun: boolean; tempMinAgeDays: number;
   oldFileMonths: number; recordHistory: boolean; retentionDays: number; launchAtLogin: boolean; aiProvider: string;
   aiModel: string; aiEndpoint: string; aiShareAggregates: boolean;
 }
+export interface SnapshotRow { id: number; takenAt: number; full: boolean }
+export interface Change {
+  path: string; name: string; before: number; after: number; delta: number; isNew: boolean; isGone: boolean; scattered: boolean;
+}
+export interface ChangeReport {
+  from: number; to: number; net: number; grown: number; shrunk: number; changes: Change[]; notCompared: string[];
+  approximate: boolean; cleanedByNexus: number;
+}
+export interface Alert { id: number; ts: number; kind: string; title: string; detail: string; route: string }
+export interface Artifact { path: string; name: string; size: number }
+export interface Project { path: string; name: string; lastUsed: number; hasLockfile: boolean; total: number; artifacts: Artifact[] }
+export interface Simulator { path: string; name: string; runtime: string; size: number }
+export interface DeveloperReport { projects: Project[]; shared: HogItem[]; simulators: Simulator[] }
+export interface RestoreResult { restored: number; bytes: number; failures: { path: string; reason: string }[] }
 export interface Permissions { fullDiskAccess: "granted" | "denied" | "unknown"; home: string; suggestedRoots: string[] }
 export interface NexusErrorPayload { kind: string; message: string }

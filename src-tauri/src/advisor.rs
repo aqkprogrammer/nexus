@@ -267,7 +267,7 @@ fn duplicate_rules(facts: &Facts<'_>, out: &mut Vec<Recommendation>) {
             report.groups.len(),
             gb(report.recoverable)
         ),
-        why: "Exact copies take full space unless they are APFS clones, which NEXUS cannot distinguish.".into(),
+        why: "Only copies that really take their own space are counted. APFS clones are excluded.".into(),
         impact: "Removing extra copies frees up to this amount.".into(),
         estimate: format!("Up to {}", gb(report.recoverable)),
         estimate_bytes: Some(report.recoverable),

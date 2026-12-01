@@ -4,7 +4,8 @@ import { Check, FolderMinus, FolderPlus, ShieldCheck, X } from "lucide-react";
 import { Button, Input, Panel, ScreenHeader, Segmented, Select, Tag, Toggle, cx } from "../components/ui";
 import { api, isTauri } from "../lib/ipc";
 import { toast, useApp, useTelemetry } from "../stores";
-import { addFolder, pickFolder, useHome } from "./shared";
+import { ConfirmDialog } from "../components/ui/interactive";
+import { addFolder, pickFolder, reveal, useHome, useLoad } from "./shared";
 import { shortPath } from "../lib/format";
 
 function Row({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
@@ -20,6 +21,8 @@ function Row({ label, hint, children }: { label: string; hint?: ReactNode; child
 }
 
 const THEMES = [
+  { id: "system", label: "Match macOS", swatch: ["#f4f7fc", "#05070d"] },
+  { id: "light", label: "Daylight", swatch: ["#f4f7fc", "#0b7285"] },
   { id: "nexus", label: "NEXUS Dark", swatch: ["#05070d", "#22e3ff"] },
   { id: "arctic", label: "Arctic Blue", swatch: ["#0b1623", "#78d2ff"] },
   { id: "violet", label: "Cyber Violet", swatch: ["#100b1c", "#a47bff"] },
@@ -56,6 +59,8 @@ export function Settings() {
   const permissions = useApp((s) => s.permissions);
   const overview = useTelemetry((s) => s.overview);
   const [section, setSection] = useState<Section>("Appearance");
+  const [confirmClear, setConfirmClear] = useState(false);
+  const crash = useLoad(() => api.crashLog(), []).data;
   if (!settings) return null;
 
   const revoke = (path: string) => api.revokeRoot(path).then(useApp.getState().setSettings).catch((e) => toast.error("Could not remove folder", e));
@@ -86,7 +91,7 @@ export function Settings() {
           {section === "Appearance" && (
             <>
               <div className="label mb-2">Theme</div>
-              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-5">
+              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
                 {THEMES.map((theme) => {
                   const active = settings.theme === theme.id;
                   return (
@@ -95,7 +100,7 @@ export function Settings() {
                       <div className="relative h-14 overflow-hidden rounded-lg" style={{ background: theme.swatch[0] }}>
                         <div className="absolute -right-3 -top-3 size-14 rounded-full opacity-60 blur-md" style={{ background: theme.swatch[1] }} />
                         <div className="absolute bottom-2 left-2 h-1 w-8 rounded" style={{ background: theme.swatch[1] }} />
-                        {active && <Check size={13} className="absolute right-1.5 top-1.5 text-white" />}
+                        {active && <Check size={13} className="absolute right-1.5 top-1.5 rounded-full bg-[#0b1730] p-px text-[#fff]" />}
                       </div>
                       <div className="mt-1.5 text-xs text-ink">{theme.label}</div>
                     </button>
@@ -149,9 +154,21 @@ export function Settings() {
           )}
 
           {section === "Notifications" && (
+            <>
             <Row label="Native notifications" hint="Alerts when a scan or cleanup finishes.">
               <Toggle label="Native notifications" checked={settings.notifications} onChange={(notifications) => void update({ notifications })} />
             </Row>
+            <Row label="Low disk space" hint="Once, until space recovers.">
+              <div className="flex items-center gap-3">
+                <Select label="Low space threshold" value={String(settings.alertFreePercent)} onChange={(v) => void update({ alertFreePercent: Number(v) })} options={[5, 10, 15, 20].map((n) => ({ value: String(n), label: `Below ${n}%` }))} />
+                <Toggle label="Low disk space alert" checked={settings.alertLowSpace} onChange={(alertLowSpace) => void update({ alertLowSpace })} />
+              </div>
+            </Row>
+            <Row label="Sudden growth" hint="5 GB or more used within an hour."><Toggle label="Sudden growth alert" checked={settings.alertGrowth} onChange={(alertGrowth) => void update({ alertGrowth })} /></Row>
+            <Row label="Memory pressure" hint="Critical for five minutes."><Toggle label="Memory pressure alert" checked={settings.alertPressure} onChange={(alertPressure) => void update({ alertPressure })} /></Row>
+            <Row label="Runaway app" hint="A process using most of a core for ten minutes."><Toggle label="Runaway app alert" checked={settings.alertRunaway} onChange={(alertRunaway) => void update({ alertRunaway })} /></Row>
+            <p className="pt-3 text-xs text-soft">Each kind stays quiet for at least six hours after firing.</p>
+            </>
           )}
 
           {section === "Cleanup" && (
@@ -190,15 +207,30 @@ export function Settings() {
                   options={[30, 90, 180, 365, 730].map((d) => ({ value: String(d), label: `${d} days` }))} />
               </Row>
               <Row label="Clear history" hint="Removes scans, cleanup logs and trends from this Mac.">
-                <Button size="sm" variant="danger" onClick={() => void clearHistory()}>Clear history</Button>
+                <Button size="sm" variant="danger" onClick={() => setConfirmClear(true)}>Clear history…</Button>
               </Row>
+              <Row label="Crash log" hint="Written only to this Mac. Nothing is sent anywhere.">
+                {crash ? <Button size="sm" onClick={() => reveal(crash)}>Reveal</Button> : <Tag>No crashes recorded</Tag>}
+              </Row>
+              <ConfirmDialog open={confirmClear} title="Clear all history?" confirmLabel="Clear history" onCancel={() => setConfirmClear(false)}
+                body="This permanently removes scans, What Changed comparisons, trends, alerts and the cleanup log. You will not be able to undo past cleanups from NEXUS. Files in the Trash are not affected."
+                onConfirm={() => { setConfirmClear(false); void clearHistory(); }} />
             </>
           )}
 
           {section === "Startup" && (
-            <Row label="Open NEXUS at login">
+            <>
+            <Row label="Open NEXUS at login" hint="Starts quietly in the menu bar.">
               <Toggle label="Open NEXUS at login" checked={settings.launchAtLogin} onChange={(v) => void setLogin(v)} />
             </Row>
+            <Row label="Menu bar" hint="Live readings and quick actions.">
+              <Select label="Menu bar" value={settings.menuBar} onChange={(menuBar) => void update({ menuBar })}
+                options={[{ value: "icon", label: "Icon only" }, { value: "space", label: "Icon and free space" }, { value: "cpu", label: "Icon and CPU" }, { value: "off", label: "Hidden" }]} />
+            </Row>
+            <Row label="Keep running when the window closes" hint={settings.menuBar === "off" ? "Needs the menu bar icon, so there is a way to quit." : "Needed for alerts and background scans."}>
+              <Toggle label="Keep running when the window closes" disabled={settings.menuBar === "off"} checked={settings.keepRunning && settings.menuBar !== "off"} onChange={(keepRunning) => void update({ keepRunning })} />
+            </Row>
+            </>
           )}
 
           {section === "AI" && (

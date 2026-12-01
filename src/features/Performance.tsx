@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ExternalLink, OctagonX, Search } from "lucide-react";
 import { Legend, TimeChart } from "../components/viz/charts";
 import { Button, Input, KeyValue, Panel, ScreenHeader, Skeleton, Status, Tag, cx, type Tone } from "../components/ui";
+import { VirtualList } from "../components/ui/interactive";
 import { api } from "../lib/ipc";
 import { bytes, clock, count, duration, memory as mem, percent, rate } from "../lib/format";
 import { toast, useTelemetry } from "../stores";
@@ -31,7 +32,7 @@ function TopList({ title, items, value }: { title: string; items: ProcessInfo[];
         {items.map((p) => (
           <li key={p.pid} className="flex h-6 items-center gap-2">
             <span className="min-w-0 flex-1 truncate text-xs text-ink">{p.name}</span>
-            <span className="mono text-[10px] text-faint">{p.pid}</span>
+            <span className="mono text-[11px] text-faint">{p.pid}</span>
             <span className="mono w-16 text-right text-xs text-soft">{value(p)}</span>
           </li>
         ))}
@@ -94,7 +95,6 @@ function ProcessDrawer({ process, onClose, onDone }: { process: ProcessInfo | nu
 }
 
 type SortKey = "cpu" | "memory" | "name";
-const PROCESS_ROWS = 800;
 
 function ProcessTable({ snapshot, reload }: { snapshot: ProcessSnapshot | null; reload: () => void }) {
   const [query, setQuery] = useState("");
@@ -144,9 +144,9 @@ function ProcessTable({ snapshot, reload }: { snapshot: ProcessSnapshot | null; 
             <SortHead id="cpu" label="CPU" className="w-16 justify-end" />
             <SortHead id="memory" label="Memory" className="w-20 justify-end" />
           </div>
-          <div className="h-[420px] overflow-y-auto">
-            {snapshot == null ? <div className="space-y-2 p-5">{Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-5" />)}</div> : rows.slice(0, PROCESS_ROWS).map((p) => (
-              <button key={p.pid} type="button" onClick={() => setDetails(p.pid)} className="row-hover flex h-8 w-full items-center gap-3 border-b border-line/40 px-5 text-left">
+          {snapshot == null ? <div className="space-y-2 p-5">{Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-5" />)}</div> : (
+            <VirtualList label="Processes" items={rows} rowHeight={32} maxHeight={420} keyOf={(p) => p.pid} render={(p) => (
+              <button type="button" onClick={() => setDetails(p.pid)} className="row-hover flex h-full w-full items-center gap-3 border-b border-line/40 px-5 text-left">
                 <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{p.name}</span>
                 {p.protected && <Tag>System</Tag>}
                 <span className="mono w-16 text-right text-xs text-faint">{p.pid}</span>
@@ -154,10 +154,7 @@ function ProcessTable({ snapshot, reload }: { snapshot: ProcessSnapshot | null; 
                 <span className="mono w-16 text-right text-xs text-ink">{percent(p.cpu, 1)}</span>
                 <span className="mono w-20 text-right text-xs text-ink">{mem(p.memory)}</span>
               </button>
-            ))}
-          </div>
-          {rows.length > PROCESS_ROWS && (
-            <div className="border-t border-line px-5 py-2 text-xs text-faint">Showing {PROCESS_ROWS} of {count(rows.length)}. Search to find the rest.</div>
+            )} />
           )}
         </>
       )}
@@ -203,7 +200,7 @@ export function Performance() {
               <div className="label mb-1.5">Per core</div>
               <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${Math.min(sample.perCore.length, 16)}, minmax(0, 1fr))` }}>
                 {sample.perCore.map((value, i) => (
-                  <div key={i} title={`Core ${i + 1}: ${value.toFixed(0)}%`} className="mono grid h-9 place-items-center rounded-md border border-line text-[10px] text-ink" style={{ background: coreColor(value) }}>
+                  <div key={i} title={`Core ${i + 1}: ${value.toFixed(0)}%`} className="mono grid h-9 place-items-center rounded-md border border-line text-[11px] text-ink" style={{ background: coreColor(value) }}>
                     {value.toFixed(0)}
                   </div>
                 ))}
@@ -273,7 +270,7 @@ export function Performance() {
       </Panel>
 
       <ProcessTable snapshot={snapshot} reload={refresh} />
-      <p className="mono text-center text-[10px] text-faint">{count(sample.processCount)} processes running</p>
+      <p className="mono text-center text-[11px] text-faint">{count(sample.processCount)} processes running</p>
     </div>
   );
 }

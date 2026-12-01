@@ -126,6 +126,9 @@ pub struct ScanOptions {
     pub old_file_months: u32,
     /// Prior directory listings; `None` forces a full read of every directory.
     pub cache: Option<HashMap<String, DirCacheEntry>>,
+    /// Folders with files changed more recently than this are never cached: a file can grow
+    /// in place without touching its folder's modification time.
+    pub settle_secs: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -164,7 +167,6 @@ struct Ctx<'a> {
     top: Mutex<Vec<FileItem>>,
     top_floor: AtomicU64,
     hogs: Mutex<Vec<HogItem>>,
-    hardlinks: Mutex<HashSet<(u64, u64)>>,
     visited: Mutex<HashSet<(u64, u64)>>,
     current: Mutex<String>,
     discoveries: Mutex<Vec<Discovery>>,
@@ -297,10 +299,9 @@ fn read_listing(ctx: &Ctx<'_>, path: &Path, context: Option<Category>, dev: u64)
         if !meta.is_file() && !meta.file_type().is_symlink() {
             continue;
         }
-        if meta.nlink() > 1 && !ctx.hardlinks.lock().insert((meta.dev(), meta.ino())) {
-            continue;
-        }
-        let size = allocated_size(&meta);
+        // Each link carries an equal share. Crediting whichever is reached first would move
+        // bytes between folders from scan to scan, and What Changed would report it.
+        let size = allocated_size(&meta) / meta.nlink().max(1);
         let kind = if meta.is_file() { file_kind(&child) } else { FileKind::Other };
         let category = ctx.locations.category_for_file(context, kind);
         listing.direct_size += size;
@@ -373,7 +374,8 @@ fn cached_listing(ctx: &Ctx<'_>, path: &Path, meta: &fs::Metadata, dev: u64) -> 
 }
 
 fn remember_listing(ctx: &Ctx<'_>, path: &Path, meta: &fs::Metadata, listing: &DirListing) {
-    if listing.direct_files < CACHE_MIN_FILES || listing.largest_file >= CACHE_MAX_FILE {
+    let active = listing.newest > ctx.now_secs - ctx.options.settle_secs;
+    if listing.direct_files < CACHE_MIN_FILES || listing.largest_file >= CACHE_MAX_FILE || (active && ctx.options.settle_secs > 0) {
         return;
     }
     let Some(key) = path.to_str() else {
@@ -558,7 +560,6 @@ pub fn run(
         top: Mutex::new(Vec::new()),
         top_floor: AtomicU64::new(0),
         hogs: Mutex::new(Vec::new()),
-        hardlinks: Mutex::new(HashSet::new()),
         visited: Mutex::new(HashSet::new()),
         current: Mutex::new(String::new()),
         discoveries: Mutex::new(Vec::new()),
@@ -735,6 +736,7 @@ mod tests {
             home: root.canonicalize().unwrap(),
             old_file_months: 12,
             cache: None,
+            settle_secs: 0,
         }
     }
 
@@ -776,12 +778,13 @@ mod tests {
     }
 
     #[test]
-    fn hard_links_are_counted_once() {
+    fn hard_links_share_their_bytes_so_totals_count_them_once() {
         let dir = tempdir().unwrap();
         write(&dir.path().join("a.bin"), 1 << 20);
         fs::hard_link(dir.path().join("a.bin"), dir.path().join("b.bin")).unwrap();
         let (result, _) = scan(options(dir.path()));
-        assert_eq!(result.summary.files, 1);
+        let total = result.summary.total_bytes;
+        assert!((1 << 20..(1 << 20) + 65_536).contains(&total), "{total}");
     }
 
     #[test]
@@ -892,6 +895,20 @@ mod tests {
         let (third, _) = scan(opts);
         assert_eq!(third.summary.reused_directories, 2);
         assert_eq!(third.summary.files, 121);
+    }
+
+    #[test]
+    fn active_folders_are_reread_so_in_place_growth_is_seen() {
+        let dir = tempdir().unwrap();
+        for i in 0..60 {
+            write(&dir.path().join(format!("live/f{i}.log")), 4096);
+        }
+        let settled = |cache| ScanOptions { settle_secs: 3 * 86_400, cache, ..options(dir.path()) };
+        let (first, cache) = scan(settled(None));
+        assert!(cache.is_empty());
+        fs::write(dir.path().join("live/f1.log"), vec![7u8; 4 << 20]).unwrap();
+        let (second, _) = scan(settled(Some(cache.into_iter().collect())));
+        assert!(second.summary.total_bytes >= first.summary.total_bytes + (3 << 20));
     }
 
     #[test]

@@ -147,7 +147,7 @@ export function Spark({ data, color = "var(--accent)", height = 34, format }: {
   const width = 200;
   const points = data.map((v, i) => ({ v, i })).filter((p): p is { v: number; i: number } => p.v != null);
   if (points.length < 2) {
-    return <div className="flex items-center text-[10px] text-faint" style={{ height }}>Collecting…</div>;
+    return <div className="flex items-center text-[11px] text-faint" style={{ height }}>Collecting…</div>;
   }
   const values = points.map((p) => p.v);
   const min = Math.min(...values);
@@ -176,7 +176,7 @@ export function Spark({ data, color = "var(--accent)", height = 34, format }: {
         {active && <line x1={x(active.i)} x2={x(active.i)} y1="0" y2={height} stroke="var(--ink-soft)" strokeWidth="1" vectorEffect="non-scaling-stroke" strokeDasharray="2 2" />}
       </svg>
       {active && format && (
-        <div className="mono pointer-events-none absolute -top-7 z-10 -translate-x-1/2 rounded border border-line bg-[var(--panel-solid)] px-1.5 py-0.5 text-[10px] whitespace-nowrap text-ink"
+        <div className="mono pointer-events-none absolute -top-7 z-10 -translate-x-1/2 rounded border border-line bg-[var(--panel-solid)] px-1.5 py-0.5 text-[11px] whitespace-nowrap text-ink"
           style={{ left: `${Math.min(84, Math.max(16, (active.i / (data.length - 1)) * 100))}%` }}>
           {format(active.v)}
         </div>

@@ -23,11 +23,21 @@ React screens ── stores (Zustand) ── lib/ipc.ts ══ Tauri IPC ══ 
 `storage/scanner.rs` walks each approved root in parallel.
 
 - **Size** is allocated blocks, not logical length, so sparse files such as `Docker.raw` report what they really use.
-- **Links:** symlinks are measured as themselves and never followed. Hard links count once. A visited set of `(device, inode)` breaks any directory cycle.
+- **Links:** symlinks are measured as themselves and never followed. Hard links share their size equally, so attribution does not depend on scan order. A visited set of `(device, inode)` breaks any directory cycle.
 - **Mounts:** the walk stays on one device.
 - **Memory is bounded per directory.** Each keeps its 96 largest children and folds the rest into a "Smaller items" node. A scan of 5.7 million files persists as a tree of under 1 MB.
 - **Cache:** directories with many small files are remembered by mtime in `dir_cache`. A rescan reuses them but still visits their subfolders, so deeper changes are seen. Reused entries are carried forward, so the cache survives each save. Deep rescan ignores the cache.
 - **Failure:** an unreadable entry is counted, not fatal, and appears in the summary.
+
+## Always on
+
+`tray.rs` owns the menu bar item and window lifecycle. Closing the last window destroys its webview, switches to an accessory app and slows sampling to five seconds with no events sent. Opening it builds a fresh window, which asks the core for running jobs and any screen requested from the menu. A login start passes `--background` and opens no window.
+
+`changes.rs` snapshots folders of 4 MB and files of 10 MB and up. Comparison walks down from each root and reports a folder only for the part of its change its children do not explain, so reported changes add up to the net. Anything denied or excluded in either scan is left out.
+
+A folder's modification time does not change when a file inside grows, so folders with files changed in the last two days are never cached, and every scan is a full read at least weekly.
+
+`restore.rs` needs the trashed path and inode recorded at cleanup, an unchanged parent folder, and `RENAME_EXCL`, which fails rather than replace anything. `alerts.rs` is a pure state machine with persistence, hysteresis and six quiet hours per kind.
 
 ## Destructive operations
 

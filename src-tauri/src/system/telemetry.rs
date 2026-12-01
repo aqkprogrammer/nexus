@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 use sysinfo::{Components, CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 use super::battery::{self, AppleBatteryProfile, BatterySnapshot};
 use super::health::{self, HealthInput, HealthReport};
@@ -18,6 +18,7 @@ use crate::settings::Settings;
 use crate::util::now_ms;
 
 const TICK: Duration = Duration::from_secs(2);
+const BACKGROUND_TICK: Duration = Duration::from_secs(5);
 const HISTORY_LEN: usize = 300;
 const ROLLUP_EVERY: Duration = Duration::from_secs(300);
 
@@ -230,9 +231,17 @@ pub fn spawn(
                     let _ = db.insert_metric(&rollup(&sample));
                 }
 
-                let _ = app.emit("telemetry://tick", &sample);
+                // With no window there is nobody to draw for, so sample less and send nothing.
+                let visible = !app.webview_windows().is_empty();
+                if visible {
+                    let _ = app.emit("telemetry://tick", &sample);
+                }
+                let mode = settings.read().menu_bar.clone();
+                if mode != "off" {
+                    crate::tray::update(&app, &sample, &mode);
+                }
                 telemetry.record(sample);
-                std::thread::sleep(TICK);
+                std::thread::sleep(if visible { TICK } else { BACKGROUND_TICK });
             }
         })
         .expect("telemetry thread must start");

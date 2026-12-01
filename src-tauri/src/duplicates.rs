@@ -16,7 +16,8 @@ use serde::Serialize;
 
 use crate::jobs::CancelToken;
 use crate::storage::classify::{file_kind, FileKind};
-use crate::util::{now_ms, path_string};
+use crate::storage::clones::facts;
+use crate::util::{allocated_size, now_ms, path_string};
 
 const SAMPLE: usize = 16 * 1024;
 const CHUNK: usize = 1024 * 1024;
@@ -36,6 +37,10 @@ pub struct DuplicateFile {
     pub name: String,
     pub modified: i64,
     pub created: i64,
+    /// Files with the same family share storage on disk.
+    pub family: Option<u64>,
+    /// Bytes macOS says deleting only this file would free.
+    pub frees: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -192,12 +197,60 @@ fn describe(path: &Path) -> Option<DuplicateFile> {
     let secs = |t: std::io::Result<std::time::SystemTime>| {
         t.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64)
     };
+    let clone = facts(path);
     Some(DuplicateFile {
+        family: clone.map(|c| c.family),
+        frees: clone.map_or_else(|| allocated_size(&meta), |c| c.private),
         path: path_string(path),
         name: path.file_name()?.to_string_lossy().into_owned(),
         modified: secs(meta.modified()),
         created: secs(meta.created()),
     })
+}
+
+/// Space freed by keeping one copy. Clones share storage, so a family counts once, and a
+/// file sharing storage with something outside the group counts only what it alone holds.
+pub fn recoverable(group: &DuplicateGroup) -> u64 {
+    let mut families: HashMap<u64, (u64, u64)> = HashMap::new();
+    let mut each = Vec::new();
+    for file in &group.files {
+        match file.family {
+            Some(id) => {
+                let entry = families.entry(id).or_default();
+                *entry = (entry.0 + 1, entry.1 + file.frees);
+            }
+            None => each.push(file.frees),
+        }
+    }
+    each.extend(families.values().map(|(n, frees)| if *n > 1 { group.size } else { *frees }));
+    each.iter().sum::<u64>() - each.iter().max().copied().unwrap_or(0)
+}
+
+/// What removing this set from one group would really free.
+fn freed(group: &DuplicateGroup, picked: &[&DuplicateFile]) -> Vec<u64> {
+    let members = |id: u64, files: &[&DuplicateFile]| files.iter().filter(|f| f.family == Some(id)).count();
+    let all: Vec<&DuplicateFile> = group.files.iter().collect();
+    let mut counted = HashSet::new();
+    picked
+        .iter()
+        .map(|file| match file.family {
+            Some(id) if members(id, &all) > 1 && members(id, picked) == members(id, &all) => {
+                if counted.insert(id) { group.size } else { 0 }
+            }
+            _ => file.frees,
+        })
+        .collect()
+}
+
+/// Rereads sharing after files in a group have gone.
+pub fn refresh(group: &mut DuplicateGroup) {
+    for file in &mut group.files {
+        if let Some(clone) = facts(Path::new(&file.path)) {
+            file.family = Some(clone.family);
+            file.frees = clone.private;
+        }
+    }
+    group.recoverable = recoverable(group);
 }
 
 pub fn scan(
@@ -293,14 +346,9 @@ pub fn scan(
             }
             files.sort_by_key(|f| f.modified);
             let hex = hash.to_hex().to_string();
-            Some(DuplicateGroup {
-                id: hex[..16].to_owned(),
-                recoverable: size * (files.len() as u64 - 1),
-                hash: hex,
-                size,
-                kind,
-                files,
-            })
+            let mut group = DuplicateGroup { id: hex[..16].to_owned(), recoverable: 0, hash: hex, size, kind, files };
+            group.recoverable = recoverable(&group);
+            Some(group)
         })
         .collect();
     report_groups.sort_unstable_by_key(|x| std::cmp::Reverse(x.recoverable));
@@ -331,7 +379,8 @@ pub fn check_selection(report: &DuplicateReport, selected: &[String]) -> Result<
                 group.files[0].name
             ));
         }
-        accepted.extend(picked.iter().map(|f| (f.path.clone(), group.size)));
+        let sizes = freed(group, &picked);
+        accepted.extend(picked.iter().zip(sizes).map(|(f, size)| (f.path.clone(), size)));
     }
     if accepted.len() != chosen.len() {
         return Err("The selection includes a file that is not part of this scan.".to_owned());
@@ -372,7 +421,7 @@ mod tests {
         let report = run(dir.path());
         assert_eq!(report.groups.len(), 1);
         assert_eq!(report.groups[0].files.len(), 3);
-        assert_eq!(report.recoverable, 10_000);
+        assert!(report.recoverable >= 10_000, "two real copies are recoverable: {}", report.recoverable);
     }
 
     #[test]
@@ -393,6 +442,34 @@ mod tests {
         write(&dir.path().join("a.bin"), &a);
         write(&dir.path().join("b.bin"), &b);
         assert!(run(dir.path()).groups.is_empty());
+    }
+
+    #[test]
+    fn clones_are_listed_but_free_nothing() {
+        let dir = tempdir().unwrap();
+        let a = dir.path().join("a.bin");
+        write(&a, &vec![3; 400_000]);
+        File::open(&a).unwrap().sync_all().unwrap();
+        let cp = std::process::Command::new("/bin/cp").arg("-c").arg(&a).arg(dir.path().join("b.bin")).status().unwrap();
+        assert!(cp.success());
+        let report = run(dir.path());
+        assert_eq!(report.groups[0].files.len(), 2);
+        assert_eq!(report.recoverable, 0);
+        let one = vec![report.groups[0].files[1].path.clone()];
+        assert_eq!(check_selection(&report, &one).unwrap()[0].1, 0);
+    }
+
+    #[test]
+    fn removing_a_whole_clone_family_frees_it_once() {
+        let file = |n: &str, family, frees| DuplicateFile { path: n.into(), name: n.into(), modified: 0, created: 0, family: Some(family), frees };
+        let group = DuplicateGroup {
+            id: "g".into(), hash: "g".into(), size: 100, kind: FileKind::Other, recoverable: 0,
+            files: vec![file("/a", 1, 0), file("/b", 1, 0), file("/c", 2, 100)],
+        };
+        assert_eq!(recoverable(&group), 100);
+        assert_eq!(freed(&group, &[&group.files[0], &group.files[1]]).iter().sum::<u64>(), 100);
+        assert_eq!(freed(&group, &[&group.files[0]]), [0]);
+        assert_eq!(freed(&group, &[&group.files[2]]), [100]);
     }
 
     #[test]

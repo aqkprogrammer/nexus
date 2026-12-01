@@ -5,6 +5,7 @@ import { baseName, bytes, count } from "../../lib/format";
 import { useApp, usePlan } from "../../stores";
 import type { PlanItem } from "../../lib/types";
 import { Bar, Button, Toggle, cx } from "../ui";
+import { VirtualList, useFocusTrap } from "../ui/interactive";
 
 function HoldButton({ label, danger, onConfirm }: { label: string; danger: boolean; onConfirm: () => void }) {
   const [holding, setHolding] = useState(false);
@@ -44,6 +45,7 @@ function ActionLabel({ item }: { item: PlanItem }) {
 export function PlanDialog() {
   const { plan, stage, progress, result, stopping, setDryRun, execute, stop, close } = usePlan();
   const navigate = useApp((s) => s.navigate);
+  const trap = useFocusTrap(plan != null);
   const groups = useMemo(() => {
     const map = new Map<string, PlanItem[]>();
     plan?.items.forEach((item) => map.set(item.group, [...(map.get(item.group) ?? []), item]));
@@ -56,8 +58,8 @@ export function PlanDialog() {
     <AnimatePresence>
       {plan && (
         <motion.div className="fixed inset-0 z-40 grid place-items-center bg-black/60 backdrop-blur-sm" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-          <motion.div role="dialog" aria-modal="true" aria-label={`Review: ${plan.title}`} initial={{ y: 14, scale: 0.98 }} animate={{ y: 0, scale: 1 }}
-            className="glass glass-edge flex max-h-[82vh] w-[760px] flex-col bg-[var(--panel-solid)]">
+          <motion.div ref={trap} role="dialog" aria-modal="true" aria-label={`Review: ${plan.title}`} initial={{ y: 14, scale: 0.98 }} animate={{ y: 0, scale: 1 }}
+            className="glass glass-edge flex max-h-[82vh] w-[760px] flex-col bg-[var(--panel-solid)] outline-none">
             <header className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
               <div>
                 <div className="label">Deletion preview</div>
@@ -86,7 +88,7 @@ export function PlanDialog() {
                     : result.dryRun
                     ? "Nothing was changed. Every item was validated and written to the cleanup log."
                     : result.bytesTrashed > 0
-                      ? `${bytes(result.bytesTrashed)} is in the Trash and can be restored. That space returns when the Trash is emptied.`
+                      ? `${bytes(result.bytesTrashed)} is in the Trash. Undo it any time from History. That space returns when the Trash is emptied.`
                       : "This run is recorded in the cleanup log."}
                 </p>
                 <div className="mono text-xs text-soft">
@@ -141,19 +143,16 @@ export function PlanDialog() {
                         <span className="text-[13px] text-ink">{group}</span>
                         <span className="mono text-xs text-soft">{items.length} · {bytes(items.reduce((s, i) => s + (i.blocked ? 0 : i.size), 0))}</span>
                       </div>
-                      <ul>
-                        {items.slice(0, 200).map((item) => (
-                          <li key={item.path} title={item.blocked ?? item.path} className="flex items-center gap-3 border-t border-line/50 py-1.5">
-                            <div className="min-w-0 flex-1">
-                              <div className="truncate text-xs text-ink">{baseName(item.path)}</div>
-                              <div className="mono truncate text-[10px] text-faint">{item.blocked ?? item.path}</div>
-                            </div>
-                            <span className="shrink-0 text-[11px]"><ActionLabel item={item} /></span>
-                            <span className="mono w-16 shrink-0 text-right text-xs text-soft">{bytes(item.size)}</span>
-                          </li>
-                        ))}
-                        {items.length > 200 && <li className="py-1.5 text-xs text-faint">And {items.length - 200} more, all included above.</li>}
-                      </ul>
+                      <VirtualList label={group} items={items} rowHeight={44} maxHeight={300} keyOf={(i) => i.path} render={(item) => (
+                        <div title={item.blocked ?? item.path} className="flex h-full items-center gap-3 border-t border-line/50">
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-xs text-ink">{baseName(item.path)}</div>
+                            <div className="mono truncate text-[11px] text-faint">{item.blocked ?? item.path}</div>
+                          </div>
+                          <span className="shrink-0 text-[11px]"><ActionLabel item={item} /></span>
+                          <span className="mono w-16 shrink-0 text-right text-xs text-soft">{bytes(item.size)}</span>
+                        </div>
+                      )} />
                     </div>
                   ))}
                 </div>

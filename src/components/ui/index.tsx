@@ -101,7 +101,7 @@ export function scoreTone(score: number | null | undefined): Tone {
 
 export function Tag({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <span className={cx("inline-flex items-center rounded border border-line px-1.5 py-px mono text-[10px] text-soft", className)}>
+    <span className={cx("inline-flex items-center rounded border border-line px-1.5 py-px mono text-[11px] text-soft", className)}>
       {children}
     </span>
   );

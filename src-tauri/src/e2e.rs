@@ -35,3 +35,42 @@ pub fn e2e_log(line: String) {
 pub fn e2e_exit(app: AppHandle, code: i32) {
     app.exit(code);
 }
+
+/// Closing the window ends the page's script, so this last part runs from Rust.
+#[tauri::command]
+pub fn e2e_lifecycle(app: AppHandle, failures: i32) {
+    std::thread::spawn(move || {
+        let mut failures = failures;
+        let mut check = |name: &str, ok: bool| {
+            println!("{} {name}", if ok { "PASS" } else { "FAIL" });
+            failures += i32::from(!ok);
+        };
+        let state = app.state::<crate::state::AppState>();
+        let windows = || app.webview_windows().len();
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.close();
+        }
+        std::thread::sleep(Duration::from_secs(3));
+        check("closing the window removes it", windows() == 0);
+        let before = state.telemetry.latest().map_or(0, |s| s.ts);
+        std::thread::sleep(Duration::from_secs(12));
+        check("monitoring continues with no window", state.telemetry.latest().map_or(0, |s| s.ts) > before);
+        let scans = state.db.list_snapshots().map_or(0, |s| s.len());
+        let started = crate::commands::scans::begin_storage_scan(&app, &state, true).is_ok();
+        let mut waited = 0;
+        while state.jobs.is_running("storage") && waited < 240 {
+            std::thread::sleep(Duration::from_millis(500));
+            waited += 1;
+        }
+        check("a scan runs with no window and is recorded", started && state.db.list_snapshots().map_or(0, |s| s.len()) == scans + 1);
+        let opener = app.clone();
+        let _ = app.run_on_main_thread(move || crate::tray::open_window(&opener, Some("changes")));
+        std::thread::sleep(Duration::from_secs(5));
+        check("the menu bar can reopen the window", windows() == 1);
+        check("the new window opened the requested screen", state.pending_route.lock().is_none());
+        println!("SHOT 20-reopened");
+        std::thread::sleep(Duration::from_secs(2));
+        println!("DONE failures={failures}");
+        app.exit(i32::from(failures > 0));
+    });
+}

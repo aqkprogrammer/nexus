@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "NEXUS",
         "width": 1480,
         "height": 940,

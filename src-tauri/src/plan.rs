@@ -15,7 +15,8 @@ use crate::db::{CleanupItemRow, CleanupRunRow};
 use crate::error::{NexusError, Result};
 use crate::jobs::CancelToken;
 use crate::safety::{validate, Policy, SafetyContext};
-use crate::util::{now_ms, run_with_timeout};
+use crate::restore::identity;
+use crate::util::{now_ms, path_string, run_with_timeout};
 
 const PLAN_TTL_MS: i64 = 15 * 60 * 1000;
 
@@ -160,13 +161,20 @@ pub struct ExecFailure {
     pub reason: String,
 }
 
-fn trash_item(path: &Path) -> Result<()> {
-    use trash::macos::{DeleteMethod, TrashContextExtMacos};
-    let mut context = trash::TrashContext::default();
-    context.set_delete_method(DeleteMethod::NsFileManager);
-    context
-        .delete(path)
-        .map_err(|e| NexusError::Unavailable(format!("Could not move to Trash: {e}")))
+/// Moves an item to the Trash and reports where macOS put it, which is what makes Undo possible.
+fn trash_item(path: &Path) -> Result<PathBuf> {
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+    let is_dir = fs::symlink_metadata(path)?.is_dir();
+    let text = path.to_str().ok_or_else(|| NexusError::Invalid("the path is not valid text".into()))?;
+    let url = NSURL::fileURLWithPath_isDirectory(&NSString::from_str(text), is_dir);
+    let mut placed = None;
+    NSFileManager::defaultManager()
+        .trashItemAtURL_resultingItemURL_error(&url, Some(&mut placed))
+        .map_err(|e| NexusError::Unavailable(format!("Could not move to Trash: {}", e.localizedDescription())))?;
+    placed
+        .and_then(|url| url.path())
+        .map(|p| PathBuf::from(p.to_string()))
+        .ok_or_else(|| NexusError::Unavailable("macOS did not report where the item went.".into()))
 }
 
 fn delete_item(path: &Path) -> Result<()> {
@@ -202,9 +210,12 @@ fn empty_trash_with(osascript: &Path) -> Result<()> {
     }
 }
 
+#[derive(Default)]
 struct Outcome {
     label: &'static str,
     detail: Option<String>,
+    trashed_to: Option<String>,
+    identity: Option<String>,
 }
 
 fn apply(item: &PlanItem, ctx: &SafetyContext, dry_run: bool) -> Result<Outcome> {
@@ -221,24 +232,25 @@ fn apply(item: &PlanItem, ctx: &SafetyContext, dry_run: bool) -> Result<Outcome>
             Action::Delete | Action::FinderEmptyTrash => "would-delete",
             Action::DockerPrune => "would-prune",
         };
-        return Ok(Outcome { label, detail: None });
+        return Ok(Outcome { label, ..Default::default() });
     }
     match (item.action, target) {
         (Action::Trash, Some(path)) => {
-            trash_item(&path)?;
-            Ok(Outcome { label: "trashed", detail: None })
+            let identity = identity(&path);
+            let placed = trash_item(&path)?;
+            Ok(Outcome { label: "trashed", trashed_to: Some(path_string(&placed)), identity, ..Default::default() })
         }
         (Action::Delete, Some(path)) => {
             delete_item(&path)?;
-            Ok(Outcome { label: "deleted", detail: None })
+            Ok(Outcome { label: "deleted", ..Default::default() })
         }
         (Action::DockerPrune, _) => {
             docker::prune(&item.path)?;
-            Ok(Outcome { label: "pruned", detail: Some("Docker reported success".into()) })
+            Ok(Outcome { label: "pruned", detail: Some("Docker reported success".into()), ..Default::default() })
         }
         (Action::FinderEmptyTrash, _) => {
             finder_empty_trash()?;
-            Ok(Outcome { label: "deleted", detail: Some("Emptied by Finder".into()) })
+            Ok(Outcome { label: "deleted", detail: Some("Emptied by Finder".into()), ..Default::default() })
         }
         _ => Err(NexusError::Invalid("plan item has no target path".into())),
     }
@@ -276,6 +288,8 @@ pub fn execute(
         items_ok: 0,
         items_failed: 0,
         items_skipped: 0,
+        bytes_restored: 0,
+        restorable: 0,
     };
     let mut log = Vec::with_capacity(total);
     let mut failures = Vec::new();
@@ -288,24 +302,28 @@ pub fn execute(
             bytes: run.bytes_freed + run.bytes_trashed,
         });
         let action = serde_json::to_value(item.action)?.as_str().unwrap_or("").to_owned();
-        let mut record = |outcome: &str, detail: Option<String>| {
+        let mut record = |outcome: &str, detail: Option<String>, placed: Option<(Option<String>, Option<String>)>| {
+            let (trashed_to, identity) = placed.unwrap_or_default();
             log.push(CleanupItemRow {
+                id: 0,
                 path: item.path.clone(),
                 size: item.size,
                 action: action.clone(),
                 outcome: outcome.to_owned(),
                 detail,
+                trashed_to,
+                identity,
             });
         };
         if token.is_cancelled() {
             run.status = "cancelled".to_owned();
             run.items_skipped += 1;
-            record("skipped", Some("Cancelled".into()));
+            record("skipped", Some("Cancelled".into()), None);
             continue;
         }
         if let Some(reason) = &item.blocked {
             run.items_skipped += 1;
-            record("blocked", Some(reason.clone()));
+            record("blocked", Some(reason.clone()), None);
             continue;
         }
         match apply(item, ctx, plan.dry_run) {
@@ -316,17 +334,17 @@ pub fn execute(
                 } else {
                     run.bytes_freed += item.size;
                 }
-                record(outcome.label, outcome.detail);
+                record(outcome.label, outcome.detail, Some((outcome.trashed_to, outcome.identity)));
             }
             Err(NexusError::NotFound(reason)) => {
                 run.items_skipped += 1;
-                record("gone", Some(reason));
+                record("gone", Some(reason), None);
             }
             Err(error) => {
                 run.items_failed += 1;
                 let reason = error.to_string();
                 failures.push(ExecFailure { path: item.path.clone(), reason: reason.clone() });
-                record("failed", Some(reason));
+                record("failed", Some(reason), None);
             }
         }
     }
@@ -409,8 +427,12 @@ mod tests {
         let dir = tempdir().unwrap();
         let path = dir.path().canonicalize().unwrap().join("nexus-trash-selftest.txt");
         fs::write(&path, "NEXUS self-test. Safe to delete.").unwrap();
-        trash_item(&path).unwrap();
+        let id = identity(&path).unwrap();
+        let placed = trash_item(&path).unwrap();
         assert!(fs::symlink_metadata(&path).is_err());
+        let ctx = SafetyContext { home: "/nowhere".into(), approved_roots: Vec::new(), cleanup_roots: Vec::new(), cleanup_items: Vec::new(), nexus_data: None };
+        crate::restore::restore(&path, &placed, &id, &ctx).unwrap();
+        assert!(path.exists());
     }
 
     #[test]

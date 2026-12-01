@@ -191,6 +191,7 @@ pub fn prepare_duplicate_plan(state: State<'_, AppState>, paths: Vec<String>, dr
     if accepted.is_empty() {
         return Err(NexusError::Invalid("Select at least one duplicate.".into()));
     }
+    let shared = accepted.iter().any(|(_, size)| *size == 0);
     let inputs = accepted
         .into_iter()
         .map(|(path, size)| PlanInput {
@@ -207,7 +208,7 @@ pub fn prepare_duplicate_plan(state: State<'_, AppState>, paths: Vec<String>, dr
         source: "duplicates".into(),
         title: "Duplicate Finder".into(),
         dry_run: dry_run(&state, dry),
-        warnings: vec!["Files saved as APFS clones share storage, so actual savings can be lower.".into()],
+        warnings: if shared { vec!["Some of these share storage with another copy, so removing them frees little or nothing.".into()] } else { Vec::new() },
     };
     Ok(store_plan(&state, meta, inputs))
 }
@@ -370,4 +371,47 @@ pub fn execute_plan(app: AppHandle, state: State<'_, AppState>, plan_id: u64, co
         items_skipped: run.items_skipped,
         failures: execution.failures,
     })
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreResult {
+    pub restored: u64,
+    pub bytes: u64,
+    pub failures: Vec<plan::ExecFailure>,
+}
+
+/// Puts items from a past run back. Only ids recorded by that run are accepted, and each
+/// one is proven to be the same item before it moves.
+#[tauri::command(async)]
+pub fn restore_items(app: AppHandle, state: State<'_, AppState>, run_id: i64, item_ids: Vec<i64>) -> Result<RestoreResult> {
+    let _guard = state.jobs.start("cleanup")?;
+    let wanted: HashSet<i64> = item_ids.into_iter().collect();
+    let ctx = state.safety_context();
+    let mut items: Vec<_> = state
+        .db
+        .cleanup_items(run_id)?
+        .into_iter()
+        .filter(|i| i.outcome == "trashed" && wanted.contains(&i.id))
+        .collect();
+    // A folder has to be back before anything that belonged inside it.
+    items.sort_by_key(|i| i.path.len());
+    let mut result = RestoreResult { restored: 0, bytes: 0, failures: Vec::new() };
+    for item in items {
+        let outcome = match (&item.trashed_to, &item.identity) {
+            (Some(to), Some(identity)) => crate::restore::restore(Path::new(&item.path), Path::new(to), identity, &ctx),
+            _ => Err(NexusError::Unavailable("This item predates Undo. Use Put Back in Finder.".into())),
+        };
+        match outcome {
+            Ok(()) => {
+                state.db.set_item_outcome(item.id, "restored")?;
+                result.restored += 1;
+                result.bytes += item.size;
+            }
+            Err(error) => result.failures.push(plan::ExecFailure { path: item.path, reason: error.to_string() }),
+        }
+    }
+    state.telemetry.request_volume_refresh();
+    let _ = app.emit("cleanup://restored", &result);
+    Ok(result)
 }

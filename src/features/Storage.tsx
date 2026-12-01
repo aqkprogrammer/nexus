@@ -7,6 +7,7 @@ import {
 import { Donut, type DonutSegment } from "../components/viz/gauges";
 import { HoloMap, type MapSelection } from "../components/viz/HoloMap";
 import { Button, Check, EmptyState, ErrorState, Input, Panel, ScreenHeader, Segmented, Select, Skeleton, Status, Tag, cx } from "../components/ui";
+import { VirtualList, rowProps } from "../components/ui/interactive";
 import { api, errorMessage } from "../lib/ipc";
 import { ago, ageMonths, baseName, bytes, count, dateFromSeconds, shortPath, splitBytes } from "../lib/format";
 import { CATEGORY_COLOR, CATEGORY_LABEL, SYSTEM_COLOR, storageSegments } from "../lib/score";
@@ -100,7 +101,7 @@ function Insights({ summary }: { summary: ScanSummary }) {
   ];
   return (
     <Panel title="Scan insights" className="col-span-12 xl:col-span-5"
-      aside={<span className="mono text-[10px] text-faint">{ago(summary.finishedAt)} · {((summary.finishedAt - summary.startedAt) / 1000).toFixed(1)}s{summary.adjustedAt ? " · updated after cleanup" : ""}</span>}>
+      aside={<span className="mono text-[11px] text-faint">{ago(summary.finishedAt)} · {((summary.finishedAt - summary.startedAt) / 1000).toFixed(1)}s{summary.adjustedAt ? " · updated after cleanup" : ""}</span>}>
       <div className="grid grid-cols-2 gap-2.5">
         {stats.map((s) => (
           <div key={s.label} className="rounded-xl border border-line bg-black/15 px-3.5 py-2.5">
@@ -148,47 +149,50 @@ const KIND_FILTERS: { value: string; label: string }[] = [
     .map((k) => ({ value: k, label: KIND_LABEL[k] })),
 ];
 
-function ExplorerRow({ entry, depth, expanded, onToggle, onOpen, onDetails, onMeasure, max, selected, onSelect, showHidden, sort, kind, onDone }: {
-  entry: DirEntry; depth: number; expanded: Record<string, DirEntry[] | "loading">; onToggle: (e: DirEntry) => void;
-  onOpen: (e: DirEntry) => void; onDetails: (e: DirEntry) => void; onMeasure: (e: DirEntry) => void; max: number;
-  selected: Set<string>; onSelect: (path: string, on: boolean) => void; showHidden: boolean; sort: string; kind: string; onDone: () => void;
+interface Row { entry: DirEntry; depth: number; loading?: boolean }
+
+function flatten(entries: DirEntry[], depth: number, expanded: Record<string, DirEntry[] | "loading">, sort: string, kind: string): Row[] {
+  return arrange(entries, sort, kind).flatMap((entry): Row[] => {
+    const children = expanded[entry.path];
+    const below = children === "loading" ? [{ entry, depth: depth + 1, loading: true }]
+      : children ? flatten(children, depth + 1, expanded, sort, kind) : [];
+    return [{ entry, depth }, ...below];
+  });
+}
+
+function ExplorerRow({ row: { entry, depth, loading }, open, onToggle, onOpen, onDetails, onMeasure, max, selected, onSelect, onDone }: {
+  row: Row; open: boolean; onToggle: (e: DirEntry) => void; onOpen: (e: DirEntry) => void; onDetails: (e: DirEntry) => void;
+  onMeasure: (e: DirEntry) => void; max: number; selected: boolean; onSelect: (path: string, on: boolean) => void; onDone: () => void;
 }) {
-  const children = expanded[entry.path];
-  const open = children !== undefined;
-  const flags = ageFlags(entry.size, entry.modified);
+  if (loading) return <div className="px-5 py-2 text-xs text-faint" style={{ paddingLeft: 60 + depth * 16 }}>Loading…</div>;
+  const folder = entry.isDir && !entry.isSymlink;
   return (
-    <>
-      <div onDoubleClick={() => (entry.isDir && !entry.isSymlink ? onOpen(entry) : onDetails(entry))} onClick={() => onDetails(entry)}
-        onContextMenu={itemMenu(entry.path, "explorer", () => onDetails(entry), onDone)}
-        className="row-hover flex h-[34px] items-center gap-3 border-b border-line/40 px-5">
-        <Check label={`Select ${entry.name}`} checked={selected.has(entry.path)} onChange={(on) => onSelect(entry.path, on)} />
-        <div className="flex min-w-0 flex-1 items-center gap-1.5" style={{ paddingLeft: depth * 16 }}>
-          {entry.isDir && !entry.isSymlink ? (
-            <button type="button" aria-label={open ? "Collapse" : "Expand"} className="text-faint hover:text-ink" onClick={(e) => { e.stopPropagation(); onToggle(entry); }}>
-              {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-            </button>
-          ) : <span className="w-[13px]" />}
-          {entry.isDir ? <Folder size={14} className="shrink-0 text-accent" strokeWidth={1.7} /> : <File size={14} className="shrink-0 text-soft" strokeWidth={1.7} />}
-          <span className={cx("truncate text-[13px]", entry.isHidden ? "text-soft" : "text-ink")}>{entry.name}</span>
-          {entry.isSymlink && <Tag>Link</Tag>}
-          {flags.map((flag) => <Tag key={flag} className={flag === "Old" ? "border-warn/30 text-warn" : "border-accent/30 text-accent"}>{flag}</Tag>)}
-        </div>
-        <span className="w-20 shrink-0 truncate text-xs text-soft">{KIND_LABEL[entry.kind]}</span>
-        <span className="mono w-14 shrink-0 text-right text-xs text-soft">{entry.files != null ? count(entry.files) : ""}</span>
-        <span className="mono w-24 shrink-0 text-right text-xs text-soft">{dateFromSeconds(entry.modified)}</span>
-        <span className="mono w-24 shrink-0 text-right text-xs text-faint">{dateFromSeconds(entry.accessed)}</span>
-        {entry.size == null && entry.isDir && !entry.isSymlink ? (
-          <div className="flex w-28 shrink-0 justify-end">
-            <button type="button" className="text-xs text-accent hover:underline" onClick={(e) => { e.stopPropagation(); onMeasure(entry); }}>Measure</button>
-          </div>
-        ) : <SizeCell size={entry.size} max={max} />}
+    <div {...rowProps(() => onDetails(entry), `${entry.name}${entry.size != null ? `, ${bytes(entry.size)}` : ""}`)}
+      onDoubleClick={() => (folder ? onOpen(entry) : onDetails(entry))}
+      onContextMenu={itemMenu(entry.path, "explorer", () => onDetails(entry), onDone)}
+      className="row-hover flex h-full items-center gap-3 border-b border-line/40 px-5">
+      <Check label={`Select ${entry.name}`} checked={selected} onChange={(on) => onSelect(entry.path, on)} />
+      <div className="flex min-w-0 flex-1 items-center gap-1.5" style={{ paddingLeft: depth * 16 }}>
+        {folder ? (
+          <button type="button" aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${entry.name}`} className="text-faint hover:text-ink" onClick={(e) => { e.stopPropagation(); onToggle(entry); }}>
+            {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+          </button>
+        ) : <span className="w-[13px]" />}
+        {entry.isDir ? <Folder size={14} className="shrink-0 text-accent" strokeWidth={1.7} /> : <File size={14} className="shrink-0 text-soft" strokeWidth={1.7} />}
+        <span className={cx("truncate text-[13px]", entry.isHidden ? "text-soft" : "text-ink")}>{entry.name}</span>
+        {entry.isSymlink && <Tag>Link</Tag>}
+        {ageFlags(entry.size, entry.modified).map((flag) => <Tag key={flag} className={flag === "Old" ? "border-warn/30 text-warn" : "border-accent/30 text-accent"}>{flag}</Tag>)}
       </div>
-      {children === "loading" && <div className="px-5 py-2 text-xs text-faint" style={{ paddingLeft: 60 + (depth + 1) * 16 }}>Loading…</div>}
-      {Array.isArray(children) && arrange(children, sort, kind).map((child) => (
-        <ExplorerRow key={child.path} entry={child} depth={depth + 1} expanded={expanded} onToggle={onToggle} onOpen={onOpen} onDetails={onDetails}
-          onMeasure={onMeasure} max={max} selected={selected} onSelect={onSelect} showHidden={showHidden} sort={sort} kind={kind} onDone={onDone} />
-      ))}
-    </>
+      <span className="w-20 shrink-0 truncate text-xs text-soft">{KIND_LABEL[entry.kind]}</span>
+      <span className="mono w-14 shrink-0 text-right text-xs text-soft">{entry.files != null ? count(entry.files) : ""}</span>
+      <span className="mono w-24 shrink-0 text-right text-xs text-soft">{dateFromSeconds(entry.modified)}</span>
+      <span className="mono w-24 shrink-0 text-right text-xs text-faint">{dateFromSeconds(entry.accessed)}</span>
+      {entry.size == null && folder ? (
+        <div className="flex w-28 shrink-0 justify-end">
+          <button type="button" className="text-xs text-accent hover:underline" onClick={(e) => { e.stopPropagation(); onMeasure(entry); }}>Measure</button>
+        </div>
+      ) : <SizeCell size={entry.size} max={max} />}
+    </div>
   );
 }
 
@@ -268,8 +272,8 @@ function Explorer() {
       });
   };
 
-  const rows = useMemo(() => arrange(results ?? entries ?? [], sort, kind), [results, entries, sort, kind]);
-  const max = rows.reduce((m, e) => Math.max(m, e.size ?? 0), 0);
+  const rows = useMemo(() => flatten(results ?? entries ?? [], 0, expanded, sort, kind), [results, entries, expanded, sort, kind]);
+  const max = rows.reduce((m, r) => Math.max(m, r.entry.size ?? 0), 0);
   const atRoot = roots.includes(cwd);
 
   return (
@@ -298,17 +302,18 @@ function Explorer() {
         <span className="w-24 text-right">Accessed</span>
         <span className="w-28 text-right">Size</span>
       </div>
-      <div className="h-[460px] overflow-y-auto">
+      <div className="min-h-[460px]">
         {error ? <ErrorState title="This folder could not be read" body={error} onRetry={load} /> : entries == null ? (
           <div className="space-y-2 p-5">{Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-6" />)}</div>
         ) : rows.length === 0 ? (
           <div className="grid h-40 place-items-center text-soft">{results ? "No files match that search." : "This folder is empty."}</div>
-        ) : rows.slice(0, 600).map((entry) => (
-          <ExplorerRow key={entry.path} entry={entry} depth={0} expanded={expanded} onToggle={toggle}
-            onOpen={(e) => { setQuery(""); setCwd(e.path); }} onDetails={setDetails} onMeasure={measure} max={max}
-            selected={selected} showHidden={showHidden} sort={sort} kind={kind} onDone={load}
-            onSelect={(path, on) => setSelected((s) => { const next = new Set(s); if (on) next.add(path); else next.delete(path); return next; })} />
-        ))}
+        ) : (
+          <VirtualList label="Files and folders" items={rows} rowHeight={34} maxHeight={460} keyOf={(r) => `${r.entry.path}${r.loading ? "…" : ""}`} render={(row) => (
+            <ExplorerRow row={row} open={expanded[row.entry.path] !== undefined} onToggle={toggle} onOpen={(e) => { setQuery(""); setCwd(e.path); }}
+              onDetails={setDetails} onMeasure={measure} max={max} selected={selected.has(row.entry.path)} onDone={load}
+              onSelect={(path, on) => setSelected((s) => { const next = new Set(s); if (on) next.add(path); else next.delete(path); return next; })} />
+          )} />
+        )}
       </div>
       <div className="flex items-center gap-3 border-t border-line px-5 py-2 text-xs text-soft">
         <span>{count(rows.length)} items</span>
@@ -345,21 +350,23 @@ function LargestFiles({ summary, category, onClearCategory }: { summary: ScanSum
         {category && <Button size="sm" onClick={onClearCategory}>Showing {CATEGORY_LABEL[category]}: clear</Button>}
         <span className="mono ml-auto text-xs text-faint">{count(files.length)} files, 10 MB and up</span>
       </div>
-      <div className="h-[500px] overflow-y-auto">
-        {files.length === 0 ? <div className="grid h-40 place-items-center text-soft">No files match these filters.</div> : files.slice(0, 400).map((file) => (
-          <div key={file.path} onClick={() => setDetails(file)} onContextMenu={itemMenu(file.path, "largest", () => setDetails(file))}
-            className="row-hover flex h-[42px] items-center gap-3 border-b border-line/40 px-5">
-            <span className="size-2 shrink-0 rounded-sm" style={{ background: CATEGORY_COLOR[file.category] }} />
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-[13px] text-ink">{file.name}</div>
-              <div className="mono truncate text-[10px] text-faint">{shortPath(file.path, home)}</div>
+      <div className="min-h-[300px]">
+        {files.length === 0 ? <div className="grid h-40 place-items-center text-soft">No files match these filters.</div> : (
+          <VirtualList label="Largest files" items={files} rowHeight={44} maxHeight={500} keyOf={(f) => f.path} render={(file) => (
+            <div {...rowProps(() => setDetails(file), `${file.name}, ${bytes(file.size)}`)} onContextMenu={itemMenu(file.path, "largest", () => setDetails(file))}
+              className="row-hover flex h-full items-center gap-3 border-b border-line/40 px-5">
+              <span className="size-2 shrink-0 rounded-sm" style={{ background: CATEGORY_COLOR[file.category] }} />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[13px] text-ink">{file.name}</div>
+                <div className="mono truncate text-[11px] text-faint">{shortPath(file.path, home)}</div>
+              </div>
+              {ageFlags(null, file.modified).map((f) => <Tag key={f} className="border-warn/30 text-warn">{f}</Tag>)}
+              <span className="w-20 shrink-0 text-xs text-soft">{KIND_LABEL[file.kind]}</span>
+              <span className="mono w-24 shrink-0 text-right text-xs text-soft">{dateFromSeconds(file.modified)}</span>
+              <SizeCell size={file.size} max={max} />
             </div>
-            {ageFlags(null, file.modified).map((f) => <Tag key={f} className="border-warn/30 text-warn">{f}</Tag>)}
-            <span className="w-20 shrink-0 text-xs text-soft">{KIND_LABEL[file.kind]}</span>
-            <span className="mono w-24 shrink-0 text-right text-xs text-soft">{dateFromSeconds(file.modified)}</span>
-            <SizeCell size={file.size} max={max} />
-          </div>
-        ))}
+          )} />
+        )}
       </div>
       <ItemDrawer source="largest" item={details} onClose={() => setDetails(null)} />
     </Panel>

@@ -63,7 +63,7 @@ export function TitleBar() {
       <button type="button" onClick={() => setPalette(true)} className="flex h-7 w-56 shrink-0 items-center gap-2 rounded-md border border-line bg-black/25 px-2.5 text-faint transition-colors hover:border-accent/40 hover:text-soft">
         <Search size={13} className="shrink-0" />
         <span className="truncate text-xs">Search or run a command</span>
-        <span className="mono ml-auto text-[10px]">⌘K</span>
+        <span className="mono ml-auto text-[11px]">⌘K</span>
       </button>
     </header>
   );
@@ -96,7 +96,7 @@ export function JobDock() {
             <RadarIcon size={15} className="spin-radar text-accent" />
             <button type="button" className="text-left" onClick={() => navigate(job.id)}>
               <div className="text-xs text-ink">{job.label}</div>
-              <div className="mono text-[10px] text-soft">{job.detail}</div>
+              <div className="mono text-[11px] text-soft">{job.detail}</div>
             </button>
             <button type="button" aria-label={`Cancel ${job.label}`} onClick={job.cancel} className="text-faint hover:text-ink"><X size={13} /></button>
           </motion.div>
@@ -104,8 +104,8 @@ export function JobDock() {
       </AnimatePresence>
       {io && jobs.length === 0 && (io.diskReadBps ?? 0) + (io.diskWriteBps ?? 0) > 5_000_000 && (
         <div className="glass flex items-center gap-2 px-2.5 py-1.5 text-soft">
-          <ArrowDownToLine size={11} /><span className="mono text-[10px]">{rate(io.diskReadBps)}</span>
-          <ArrowUpFromLine size={11} /><span className="mono text-[10px]">{rate(io.diskWriteBps)}</span>
+          <ArrowDownToLine size={11} /><span className="mono text-[11px]">{rate(io.diskReadBps)}</span>
+          <ArrowUpFromLine size={11} /><span className="mono text-[11px]">{rate(io.diskWriteBps)}</span>
         </div>
       )}
     </div>
@@ -256,7 +256,7 @@ export function CommandPalette() {
                       className={cx("flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left", i === active ? "bg-accent/12 text-ink" : "text-soft")}>
                       <Icon size={15} strokeWidth={1.7} className={i === active ? "text-accent" : ""} />
                       <span className="truncate text-[13px]">{item.label}</span>
-                      {item.hint && <span className="mono ml-auto shrink-0 text-[10px] text-faint">{item.hint}</span>}
+                      {item.hint && <span className="mono ml-auto shrink-0 text-[11px] text-faint">{item.hint}</span>}
                     </button>
                   </li>
                 );

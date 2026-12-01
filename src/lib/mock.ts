@@ -20,7 +20,8 @@ export async function mockListen(event: string, handler: (payload: unknown) => v
 const fresh = new URLSearchParams(window.location.search).has("fresh");
 
 let settings: T.Settings = {
-  onboarded: !fresh, theme: "nexus", accent: "cyan", animation: "full", approvedRoots: fresh ? [] : ["/Users/demo", "/Applications"],
+  onboarded: !fresh, mode: fresh ? "simple" : "pro", keepRunning: true, menuBar: "icon", alertLowSpace: true, alertGrowth: true,
+  alertPressure: true, alertRunaway: true, alertFreePercent: 10, theme: "nexus", accent: "cyan", animation: "full", approvedRoots: fresh ? [] : ["/Users/demo", "/Applications"],
   exclusions: ["/Users/demo/Library/CloudStorage"], scanFrequency: "manual", notifications: true, cleanupMode: "trash",
   dryRun: false, tempMinAgeDays: 3, oldFileMonths: 12, recordHistory: true, retentionDays: 180, launchAtLogin: false,
   aiProvider: "none", aiModel: "", aiEndpoint: "", aiShareAggregates: false,
@@ -229,16 +230,16 @@ const duplicates: T.DuplicateReport = {
     {
       id: "a1", hash: "9f1c3b7e2d4a5b6c7d8e9f0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e", size: 3.2 * GB, kind: "video", recoverable: 3.2 * GB,
       files: [
-        { path: "/Users/demo/Movies/Iceland.mp4", name: "Iceland.mp4", modified: 1_660_000_000, created: 1_660_000_000 },
-        { path: "/Users/demo/Downloads/Iceland (1).mp4", name: "Iceland (1).mp4", modified: 1_700_000_000, created: 1_700_000_000 },
+        { path: "/Users/demo/Movies/Iceland.mp4", name: "Iceland.mp4", modified: 1_660_000_000, created: 1_660_000_000, family: 1, frees: 3.2 * GB },
+        { path: "/Users/demo/Downloads/Iceland (1).mp4", name: "Iceland (1).mp4", modified: 1_700_000_000, created: 1_700_000_000, family: 2, frees: 3.2 * GB },
       ],
     },
     {
       id: "b2", hash: "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809", size: 1.6 * GB, kind: "archive", recoverable: 3.2 * GB,
       files: [
-        { path: "/Users/demo/Documents/assets.zip", name: "assets.zip", modified: 1_650_000_000, created: 1_650_000_000 },
-        { path: "/Users/demo/Desktop/assets.zip", name: "assets.zip", modified: 1_690_000_000, created: 1_690_000_000 },
-        { path: "/Users/demo/Downloads/assets.zip", name: "assets.zip", modified: 1_695_000_000, created: 1_695_000_000 },
+        { path: "/Users/demo/Documents/assets.zip", name: "assets.zip", modified: 1_650_000_000, created: 1_650_000_000, family: 3, frees: 1.6 * GB },
+        { path: "/Users/demo/Desktop/assets.zip", name: "assets.zip", modified: 1_690_000_000, created: 1_690_000_000, family: 4, frees: 1.6 * GB },
+        { path: "/Users/demo/Downloads/assets.zip", name: "assets.zip", modified: 1_695_000_000, created: 1_695_000_000, family: 5, frees: 1.6 * GB },
       ],
     },
   ],
@@ -296,6 +297,26 @@ function listing(path: string): T.Listing {
   return { path, parent: path.split("/").slice(0, -1).join("/") || "/", entries, skipped: 0 };
 }
 
+const change = (path: string, before: number, after: number, extra: Partial<T.Change> = {}): T.Change => ({
+  path: `/Users/demo/${path}`, name: path.split("/").pop()!, before, after, delta: after - before, isNew: before === 0, isGone: after === 0, scattered: false, ...extra,
+});
+const changeReport: T.ChangeReport = {
+  from: Date.now() - 7 * 86_400_000, to: Date.now() - 280_000, net: 12.4 * GB, grown: 20.5 * GB, shrunk: 8.1 * GB, notCompared: [], approximate: false, cleanedByNexus: 6.8 * GB,
+  changes: [
+    change("Library/Developer/CoreSimulator", 13 * GB, 21 * GB), change("Developer/ml-lab/datasets", 12.5 * GB, 19 * GB), change("Library/Caches", 20.9 * GB, 14.1 * GB, { scattered: true }),
+    change("Movies/Drone raw.mov", 0, 4.4 * GB), change("Downloads/old-installer.dmg", 1.3 * GB, 0), change("Library/Containers/com.docker.docker", 26.4 * GB, 28 * GB),
+  ],
+};
+const developerReport: T.DeveloperReport = {
+  projects: [
+    { path: "/Users/demo/Developer/platform", name: "platform", lastUsed: Date.now() / 1000 - 210 * 86_400, hasLockfile: true, total: 13.2 * GB, artifacts: [{ path: "/Users/demo/Developer/platform/node_modules", name: "node_modules", size: 11 * GB }, { path: "/Users/demo/Developer/platform/dist", name: "dist", size: 2.2 * GB }] },
+    { path: "/Users/demo/Developer/nexus", name: "nexus", lastUsed: Date.now() / 1000 - 3_600, hasLockfile: true, total: 10.5 * GB, artifacts: [{ path: "/Users/demo/Developer/nexus/target", name: "target", size: 7.4 * GB }, { path: "/Users/demo/Developer/nexus/node_modules", name: "node_modules", size: 3.1 * GB }] },
+    { path: "/Users/demo/Developer/old-site", name: "old-site", lastUsed: Date.now() / 1000 - 640 * 86_400, hasLockfile: false, total: 1.8 * GB, artifacts: [{ path: "/Users/demo/Developer/old-site/node_modules", name: "node_modules", size: 1.8 * GB }] },
+  ],
+  shared: summary.hogs.filter((h) => ["docker", "xcodeDerivedData", "aiModels", "virtualMachine"].includes(h.kind)),
+  simulators: [{ path: "/Users/demo/Library/Developer/CoreSimulator/Devices/A", name: "iPhone 17 Pro", runtime: "iOS 26.1", size: 9.2 * GB }],
+};
+
 let planId = 0;
 let cleanupStopped = false;
 const plans = new Map<number, T.Plan>();
@@ -352,8 +373,16 @@ export async function mockInvoke(command: string, args: Record<string, unknown> 
       { id: 2, kind: "storage", startedAt: Date.now() - 400_000, finishedAt: Date.now() - 380_000, status: "completed", roots: [], totalBytes: 363 * GB, files: 2_184_411, reclaimable: 0, inaccessible: 38, diskUsed: 433 * GB, diskTotal: 494 * GB, healthScore: 81 },
       { id: 1, kind: "cleaner", startedAt: Date.now() - 90_000_000, finishedAt: Date.now() - 89_000_000, status: "completed", roots: [], totalBytes: 41 * GB, files: 88, reclaimable: 41 * GB, inaccessible: 0, diskUsed: 441 * GB, diskTotal: 494 * GB, healthScore: 77 },
     ] satisfies T.ScanRow[];
-    case "list_cleanup_runs": return [{ id: 1, source: "cleaner", startedAt: Date.now() - 90_000_000, finishedAt: Date.now() - 89_900_000, dryRun: false, mode: "trash", status: "completed", bytesFreed: 0, bytesTrashed: 8.2 * GB, itemsOk: 42, itemsFailed: 0, itemsSkipped: 1 }] satisfies T.CleanupRun[];
-    case "get_cleanup_items": return [{ path: "/Users/demo/Library/Caches/com.spotify.client", size: 3.8 * GB, action: "trash", outcome: "trashed", detail: null }] satisfies T.CleanupLogItem[];
+    case "list_cleanup_runs": return [{ id: 1, source: "cleaner", startedAt: Date.now() - 90_000_000, finishedAt: Date.now() - 89_900_000, dryRun: false, mode: "trash", status: "completed", bytesFreed: 0, bytesTrashed: 8.2 * GB, itemsOk: 42, itemsFailed: 0, itemsSkipped: 1, bytesRestored: 0, restorable: 42 }] satisfies T.CleanupRun[];
+    case "get_cleanup_items": return [{ path: "/Users/demo/Library/Caches/com.spotify.client", size: 3.8 * GB, action: "trash", outcome: "trashed", detail: null, id: 1, trashedTo: "/Users/demo/.Trash/com.spotify.client", identity: "1:true" }] satisfies T.CleanupLogItem[];
+    case "job_running": return false;
+    case "take_pending_route": case "crash_log": return null;
+    case "list_alerts": return fresh ? [] : [{ id: 1, ts: Date.now() - 7_200_000, kind: "growth", title: "Something is filling your disk", detail: "6.2 GB used in the last hour. Scan to see where it went.", route: "changes" }] satisfies T.Alert[];
+    case "list_snapshots": return fresh ? [] : [0, 1, 7, 31].map((d, i) => ({ id: 10 - i, takenAt: Date.now() - d * 86_400_000 - 280_000, full: true })) satisfies T.SnapshotRow[];
+    case "compare_snapshots": return changeReport;
+    case "get_developer_report": return developerReport;
+    case "measure_freeable": await pause(400); return 3.4 * GB;
+    case "restore_items": return { restored: 3, bytes: 3.8 * GB, failures: [] } satisfies T.RestoreResult;
     case "start_storage_scan": setTimeout(runStorageScan, 100); return null;
     case "get_storage_summary": return scanSummary;
     case "get_storage_tree": {

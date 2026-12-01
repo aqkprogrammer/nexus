@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Copy, FolderMinus, FolderPlus, Image as ImageIcon, Radar as RadarIcon, ShieldCheck, Trash2, X } from "lucide-react";
 import { Button, Check, EmptyState, Panel, ScreenHeader, Select, Tag } from "../components/ui";
+import { VirtualList } from "../components/ui/interactive";
 import { api } from "../lib/ipc";
 import { baseName, bytes, count, dateFromSeconds, shortPath } from "../lib/format";
+import { freedBy } from "../lib/score";
 import { useApp, useDuplicates, usePlan } from "../stores";
 import type { DuplicateGroup } from "../lib/types";
 import { ScanExperience } from "./ScanExperience";
@@ -55,10 +57,11 @@ function GroupDrawer({ group, onClose }: { group: DuplicateGroup | null; onClose
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="truncate text-[13px] text-ink">{file.name}</span>
+                      {file.family != null && group.files.filter((f) => f.family === file.family).length > 1 && <Tag>Shares storage</Tag>}
                       {oldest && <Tag className="border-accent/30 text-accent">Oldest</Tag>}
                     </div>
-                    <div className="mono mt-0.5 break-all text-[10px] text-faint">{shortPath(file.path, home)}</div>
-                    <div className="mono mt-1 text-[10px] text-soft">Modified {dateFromSeconds(file.modified)} · Created {dateFromSeconds(file.created)}</div>
+                    <div className="mono mt-0.5 break-all text-[11px] text-faint">{shortPath(file.path, home)}</div>
+                    <div className="mono mt-1 text-[11px] text-soft">Modified {dateFromSeconds(file.modified)} · Created {dateFromSeconds(file.created)} · removing this alone frees {bytes(file.frees)}</div>
                   </div>
                 </div>
                 <div className="mt-2"><Preview path={file.path} kind={group.kind} /></div>
@@ -97,7 +100,7 @@ export function Duplicates() {
 
   const selectedBytes = useMemo(() => {
     if (!report) return 0;
-    return report.groups.reduce((sum, g) => sum + g.files.filter((f) => selected.has(f.path)).length * g.size, 0);
+    return report.groups.reduce((sum, g) => sum + freedBy(g, selected), 0);
   }, [report, selected]);
 
   const header = (
@@ -193,7 +196,7 @@ export function Duplicates() {
       {header}
       <div className="grid grid-cols-4 gap-3">
         {[
-          ["Recoverable", bytes(report.recoverable), "Keeping one copy of each"],
+          ["Recoverable", bytes(report.recoverable), "Real space, clones excluded"],
           ["Groups", count(report.groups.length), `${(report.durationMs / 1000).toFixed(1)}s scan`],
           ["Files indexed", count(report.filesIndexed), `${count(report.inaccessible)} folders denied`],
           ["Hashed", bytes(report.bytesHashed), "BLAKE3, full contents"],
@@ -211,25 +214,24 @@ export function Duplicates() {
       </div>
       <Panel padded={false} title="Duplicate groups">
         {report.groups.length === 0 ? <EmptyState icon={Copy} title="No duplicates found" body="No identical files of this size in the scanned folders." /> : (
-          <div className="max-h-[560px] overflow-y-auto">
-            {report.groups.slice(0, 400).map((group) => {
+          <VirtualList label="Duplicate groups" items={report.groups} rowHeight={54} maxHeight={560} keyOf={(g) => g.id} render={(group) => {
               const picked = group.files.filter((f) => selected.has(f.path)).length;
               return (
-                <button key={group.id} type="button" onClick={() => setOpen(group)} onContextMenu={itemMenu(group.files[0].path, "duplicates")}
-                  className="row-hover flex w-full items-center gap-3 border-b border-line/40 px-5 py-2.5 text-left">
+                <button type="button" onClick={() => setOpen(group)} onContextMenu={itemMenu(group.files[0].path, "duplicates")}
+                  className="row-hover flex h-full w-full items-center gap-3 border-b border-line/40 px-5 text-left">
                   <Copy size={15} strokeWidth={1.6} className="shrink-0 text-accent" />
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-[13px] text-ink">{group.files[0].name}</div>
-                    <div className="mono truncate text-[10px] text-faint">{group.files.map((f) => shortPath(f.path, home)).join("  ·  ")}</div>
+                    <div className="mono truncate text-[11px] text-faint">{group.files.map((f) => shortPath(f.path, home)).join("  ·  ")}</div>
                   </div>
+                  {group.recoverable === 0 && <Tag>Shared storage</Tag>}
                   {picked > 0 && <Tag className="border-accent/30 text-accent">{picked} to remove</Tag>}
                   <Tag>{group.files.length} copies</Tag>
                   <span className="mono w-20 shrink-0 text-right text-xs text-soft">{bytes(group.size)}</span>
                   <span className="mono w-20 shrink-0 text-right text-[13px] text-ink">{bytes(group.recoverable)}</span>
                 </button>
               );
-            })}
-          </div>
+            }} />
         )}
       </Panel>
       {setup}

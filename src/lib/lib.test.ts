@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { ago, ageMonths, baseName, bytes, count, duration, memory, percent, rate, shortPath } from "./format";
-import { optimizationScore, storageSegments } from "./score";
+import { readFileSync } from "node:fs";
+import { freedBy, optimizationScore, pickBaseline, storageSegments } from "./score";
 import { squarify } from "./treemap";
-import type { CleanerReport, ScanSummary, VolumeSnapshot } from "./types";
+import type { CleanerReport, DuplicateGroup, ScanSummary, VolumeSnapshot } from "./types";
 
 const volume = (total: number, available: number): VolumeSnapshot => ({
   mountPoint: "/", total, available, used: total - available,
@@ -141,5 +142,63 @@ describe("storageSegments", () => {
   it("never reports a negative remainder", () => {
     const segments = storageSegments(volume(350, 100), summary);
     expect(segments.some((s) => s.id === "system")).toBe(false);
+  });
+});
+
+describe("pickBaseline", () => {
+  const day = 86_400_000;
+  const list = [0, 1, 6, 8, 40].map((d, i) => ({ id: 10 - i, takenAt: 100 * day - d * day, full: true }));
+
+  it("uses the previous scan, or the nearest one old enough", () => {
+    expect(pickBaseline(list, "last")?.id).toBe(9);
+    expect(pickBaseline(list, "7")?.id).toBe(7);
+    expect(pickBaseline(list, "30")?.id).toBe(6);
+    expect(pickBaseline(list, "90")).toBeUndefined();
+    expect(pickBaseline(list.slice(0, 1), "last")).toBeUndefined();
+  });
+});
+
+describe("freedBy", () => {
+  const file = (path: string, family: number, frees: number) => ({ path, name: path, modified: 0, created: 0, family, frees });
+  const group = { size: 100, files: [file("a", 1, 0), file("b", 1, 0), file("c", 2, 100)] } as DuplicateGroup;
+
+  it("counts shared storage only when every sharer goes", () => {
+    expect(freedBy(group, new Set(["a"]))).toBe(0);
+    expect(freedBy(group, new Set(["a", "b"]))).toBe(100);
+    expect(freedBy(group, new Set(["c"]))).toBe(100);
+  });
+});
+
+describe("theme contrast", () => {
+  const css = readFileSync(new URL("../styles/index.css", import.meta.url), "utf8");
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a: string, b: string) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const vars = (selector: string) => Object.fromEntries([...css.slice(css.indexOf(`${selector} {`)).split("}")[0].matchAll(/--([a-z0-9-]+): (#[0-9a-f]{6});/g)].map((m) => [m[1], m[2]]));
+
+  for (const theme of ["nexus", "arctic", "violet", "obsidian", "holographic", "light"]) {
+    it(`${theme} text meets 4.5:1 on every surface`, () => {
+      const t = vars(`[data-theme="${theme}"]`);
+      for (const ink of ["ink", "ink-soft", "ink-faint"]) {
+        for (const surface of ["bg-0", "bg-1", "panel-solid"]) expect(ratio(t[ink], t[surface]), `${ink} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+  }
+
+  for (const accent of ["cyan", "blue", "violet", "magenta", "emerald"]) {
+    it(`${accent} accent is readable in light and dark`, () => {
+      expect(ratio(vars(`[data-theme="light"][data-accent="${accent}"]`).accent, "#f4f7fc")).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(vars(`\n[data-accent="${accent}"]`).accent, "#0e1424")).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+
+  it("light status colours are readable", () => {
+    const light = css.match(/\[data-theme="light"\] \{ (--good[^}]*)\}/)![1];
+    for (const [, hex] of light.matchAll(/(#[0-9a-f]{6})/g)) expect(ratio(hex, "#f4f7fc")).toBeGreaterThanOrEqual(4.5);
   });
 });

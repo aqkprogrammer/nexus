@@ -66,8 +66,15 @@
     await shot("02-command-center");
     await check("ambient motion stays off while the window is unfocused", document.hasFocus() || !document.documentElement.dataset.pulse);
 
+    await check("new users start in Simple mode", (await invoke("get_settings")).mode === "simple" && Boolean(button("Scan my Mac")));
+    await shot("02a-simple-home");
+    (await until(() => button("Scan my Mac"), "Scan my Mac")).click();
+    await until(() => document.body.textContent.includes("You can safely free"), "one-button answer", 120000);
+    await check("one button runs both scans and gives an answer", true);
+    await shot("02b-simple-answer");
+    (await until(() => button("Switch to Pro"), "mode switch")).click();
+    await until(async () => (await invoke("get_settings")).mode === "pro", "pro mode");
     await go("Storage Intelligence");
-    await until(() => button("Start scan"), "scan button").then((b) => b.click());
     const summary = await until(() => invoke("get_storage_summary"), "storage scan");
     await check("scan found the fixture files", summary.files >= 8, `${summary.files} files`);
     await check("wire format: size buckets", Array.isArray(summary.over100Mb) && Array.isArray(summary.over1Gb));
@@ -104,7 +111,6 @@
     };
 
     await go("Smart Cleaner");
-    await until(() => button("Scan System"), "scan button").then((b) => b.click());
     const report = await until(() => invoke("get_cleaner_report"), "cleaner scan");
     await check("cleaner found the fixture cache", report.targets.some((t) => t.id === "app-caches" && t.items.length > 0));
     await check("developer caches are not preselected", report.targets.filter((t) => t.group === "developer").every((t) => !t.selectedByDefault));
@@ -165,9 +171,24 @@
     await until(() => document.body.textContent.includes("updated after cleanup"), "adjusted label");
     await check("adjusted figures are labelled", true);
 
+    const clipHere = async () => (await invoke("list_directory", { path: `${home}/Movies`, showHidden: false })).entries.some((e) => e.name === "clip.mov");
+    await check("the clip has left its folder", !(await clipHere()));
+    await go("Scan History");
+    await until(() => button("Undo"), "Undo button").then((b) => b.click());
+    await until(clipHere, "clip to come back", 8000);
+    await check("Undo puts a file back where it was", true);
+    const undone = (await invoke("list_cleanup_runs", { limit: 1 }))[0];
+    await check("the log records the restore", undone.restorable === 0 && undone.bytesRestored >= 139e6, JSON.stringify(undone));
+    await shot("08c-undo");
+    const twice = await invoke("restore_items", { runId: undone.id, itemIds: (await invoke("get_cleanup_items", { runId: undone.id })).map((i) => i.id) });
+    await check("the same item cannot be restored twice", twice.restored === 0);
+    const again = await invoke("prepare_paths_plan", { source: "test", title: "Clip", paths: [clip], dry: false });
+    await invoke("execute_plan", { planId: again.id, confirmed: true });
+
     await invoke("start_duplicate_scan", { roots: [home], excluded: [], minSize: 1024 });
     const dupes = await until(() => invoke("get_duplicate_report"), "duplicate scan");
-    await check("duplicates found", dupes.groups.length === 1 && dupes.groups[0].files.length === 3, `${dupes.groups.length} groups`);
+    await check("duplicates found", dupes.groups.length === 2 && dupes.groups[0].files.length === 3, `${dupes.groups.length} groups`);
+    await check("APFS clones free nothing and are not counted", dupes.groups[1].recoverable === 0 && dupes.recoverable === dupes.groups[0].recoverable, `${dupes.recoverable}`);
     const all = dupes.groups[0].files.map((f) => f.path);
     const blocked = await invoke("prepare_duplicate_plan", { paths: all, dry: true }).catch((e) => e);
     await check("removing every copy is refused", blocked.kind === "safety", blocked.message);
@@ -179,7 +200,7 @@
     const dupePlan = await invoke("prepare_duplicate_plan", { paths: all.slice(1), dry: false });
     await check("duplicate plan is trash-only", dupePlan.items.every((i) => i.action === "trash"));
     await invoke("execute_plan", { planId: dupePlan.id, confirmed: true });
-    await check("the group clears once one copy is left", (await invoke("get_duplicate_report")).groups.length === 0);
+    await check("the group clears once one copy is left", (await invoke("get_duplicate_report")).groups.length === 1);
 
     const escape = await invoke("prepare_paths_plan", {
       source: "test", title: "Escape", paths: ["/etc/hosts", "/System/Library", `${settings.approvedRoots[0]}/.ssh/id_ed25519`], dry: false,
@@ -190,7 +211,7 @@
     await invoke("discard_plan", { planId: escape.id });
 
     await go("Performance Monitor");
-    await until(() => document.querySelectorAll("main button.row-hover").length > 20, "process table");
+    await until(() => document.querySelectorAll("main button.row-hover").length > 10, "process table");
     await shot("10-performance");
     document.querySelector("main button.row-hover").click();
     await drawerOnScreen("process details");
@@ -249,6 +270,46 @@
     const third = await rescan();
     await check("rescans reuse unchanged folders", second.reusedDirectories > 0, second.reusedDirectories);
     await check("the cache survives a rescan", third.reusedDirectories >= second.reusedDirectories, `${second.reusedDirectories} then ${third.reusedDirectories}`);
+    await log("GROW");
+    await until(async () => (await invoke("list_directory", { path: `${home}/Documents`, showHidden: false })).entries.some((e) => e.name === "grown.bin" && e.size >= 60e6), "fixture growth");
+    await rescan();
+    await go("What Changed");
+    await until(() => document.body.textContent.includes("grown.bin"), "growth in What Changed");
+    await check("What Changed names the file that grew", true);
+    await shot("16-changes");
+    const snaps = await invoke("list_snapshots");
+    const overall = await invoke("compare_snapshots", { from: snaps[snaps.length - 1].id, to: snaps[0].id });
+    await check("What Changed sees growth and removal across all scans",
+      overall.changes.some((c) => c.name === "grown.bin" && c.isNew && c.delta >= 60e6) && overall.changes.some((c) => c.path.startsWith(`${home}/Movies`) && c.delta <= -139e6),
+      overall.changes.map((c) => `${c.name} ${c.delta}`).join(", "));
+    await check("What Changed adds up", Math.abs(overall.net - overall.changes.reduce((s, c) => s + c.delta, 0)) < 40e6, `${overall.net}`);
+    await go("Developer");
+    await until(() => document.body.textContent.includes("No lockfile"), "developer projects");
+    const dev = await invoke("get_developer_report");
+    await check("projects group their rebuildable folders", dev.projects.some((p) => p.name === "project" && p.artifacts.some((a) => a.name === "node_modules") && !p.hasLockfile));
+    const nm = dev.projects.find((p) => p.name === "project").artifacts[0];
+    const frees = await invoke("measure_freeable", { path: nm.path });
+    await check("developer figures show what would really be freed", frees >= 22e6 && frees <= nm.size + 1e6, `${frees} of ${nm.size}`);
+    await until(() => document.body.textContent.includes("frees at least"), "freeable figures");
+    await shot("17-developer");
+
+    await go("Settings");
+    [...document.querySelectorAll("main button")].find((b) => b.textContent.trim() === "Privacy").click();
+    await sleep(300);
+    button("Clear history…").click();
+    await until(() => document.querySelector("[role=alertdialog]"), "clear confirmation");
+    await check("clearing history asks first, and focus is inside the question", document.querySelector("[role=alertdialog]").contains(document.activeElement));
+    [...document.querySelectorAll("[role=alertdialog] button")].find((b) => b.textContent.trim() === "Cancel").click();
+    await sleep(300);
+    await check("cancelling keeps the history", (await invoke("list_cleanup_runs", { limit: 5 })).length > 0);
+    [...document.querySelectorAll("main button")].find((b) => b.textContent.trim() === "Appearance").click();
+    await sleep(300);
+    button("Daylight").click();
+    await sleep(500);
+    for (const [screen, file] of [["Command Center", "18-light-command"], ["Storage Intelligence", "18-light-storage"], ["Smart Cleaner", "18-light-cleaner"]]) {
+      await go(screen);
+      await shot(file);
+    }
     await check("cached and fresh totals agree", third.files === second.files && third.totalBytes === second.totalBytes);
   } catch (error) {
     failures += 1;
@@ -256,6 +317,5 @@
     await log("SHOT 99-failure");
     await sleep(4000);
   }
-  await log(`DONE failures=${failures}`);
-  await invoke("e2e_exit", { code: failures ? 1 : 0 });
+  await invoke("e2e_lifecycle", { failures });
 })();

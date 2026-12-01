@@ -30,12 +30,28 @@ pub fn get_settings(state: State<'_, AppState>) -> Settings {
 }
 
 #[tauri::command(async)]
-pub fn save_settings(state: State<'_, AppState>, mut settings: Settings) -> Result<Settings> {
+pub fn save_settings(app: AppHandle, state: State<'_, AppState>, mut settings: Settings) -> Result<Settings> {
     // Approval changes only through approve_root and revoke_root.
     settings.approved_roots = state.settings.read().approved_roots.clone();
     settings.save(&state.db)?;
     *state.settings.write() = settings.clone();
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let _ = crate::tray::build(&handle);
+    });
     Ok(settings)
+}
+
+/// A screen requested from the menu bar before this window existed.
+#[tauri::command(async)]
+pub fn take_pending_route(state: State<'_, AppState>) -> Option<String> {
+    state.pending_route.lock().take()
+}
+
+#[tauri::command(async)]
+pub fn crash_log(state: State<'_, AppState>) -> Option<String> {
+    let path = state.data_dir.join("crash.log");
+    path.exists().then(|| path_string(&path))
 }
 
 #[tauri::command(async)]

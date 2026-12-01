@@ -4,9 +4,13 @@ use parking_lot::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
+use crate::alerts::Alert;
 use crate::error::Result;
 
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_init.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_init.sql"),
+    include_str!("../migrations/0002_always_on.sql"),
+];
 
 pub struct Db {
     conn: Mutex<Connection>,
@@ -61,16 +65,30 @@ pub struct CleanupRunRow {
     pub items_ok: u64,
     pub items_failed: u64,
     pub items_skipped: u64,
+    pub bytes_restored: u64,
+    /// Items still recorded as in the Trash with enough detail to put them back.
+    pub restorable: u64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CleanupItemRow {
+    pub id: i64,
     pub path: String,
     pub size: u64,
     pub action: String,
     pub outcome: String,
     pub detail: Option<String>,
+    pub trashed_to: Option<String>,
+    pub identity: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotRow {
+    pub id: i64,
+    pub taken_at: i64,
+    pub full: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -284,8 +302,8 @@ impl Db {
         let run_id = tx.last_insert_rowid();
         {
             let mut stmt = tx.prepare(
-                "INSERT INTO cleanup_items (run_id, path, size, action, outcome, detail)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO cleanup_items (run_id, path, size, action, outcome, detail, trashed_to, identity)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             )?;
             for item in items {
                 stmt.execute(params![
@@ -294,7 +312,9 @@ impl Db {
                     item.size as i64,
                     item.action,
                     item.outcome,
-                    item.detail
+                    item.detail,
+                    item.trashed_to,
+                    item.identity
                 ])?;
             }
         }
@@ -306,8 +326,11 @@ impl Db {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
             "SELECT id, source, started_at, finished_at, dry_run, mode, status, bytes_freed,
-                    bytes_trashed, items_ok, items_failed, items_skipped
-             FROM cleanup_runs ORDER BY finished_at DESC LIMIT ?1",
+                    bytes_trashed, items_ok, items_failed, items_skipped,
+                    (SELECT COALESCE(SUM(size), 0) FROM cleanup_items i WHERE i.run_id = r.id AND i.outcome = 'restored'),
+                    (SELECT COUNT(*) FROM cleanup_items i WHERE i.run_id = r.id AND i.outcome = 'trashed'
+                        AND i.trashed_to IS NOT NULL AND i.identity IS NOT NULL)
+             FROM cleanup_runs r ORDER BY finished_at DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map([limit], |r| {
             Ok(CleanupRunRow {
@@ -323,6 +346,8 @@ impl Db {
                 items_ok: r.get::<_, i64>(9)? as u64,
                 items_failed: r.get::<_, i64>(10)? as u64,
                 items_skipped: r.get::<_, i64>(11)? as u64,
+                bytes_restored: r.get::<_, i64>(12)? as u64,
+                restorable: r.get::<_, i64>(13)? as u64,
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -331,16 +356,90 @@ impl Db {
     pub fn cleanup_items(&self, run_id: i64) -> Result<Vec<CleanupItemRow>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
-            "SELECT path, size, action, outcome, detail FROM cleanup_items WHERE run_id = ?1 ORDER BY size DESC",
+            "SELECT id, path, size, action, outcome, detail, trashed_to, identity
+             FROM cleanup_items WHERE run_id = ?1 ORDER BY size DESC",
         )?;
         let rows = stmt.query_map([run_id], |r| {
             Ok(CleanupItemRow {
-                path: r.get(0)?,
-                size: r.get::<_, i64>(1)? as u64,
-                action: r.get(2)?,
-                outcome: r.get(3)?,
-                detail: r.get(4)?,
+                id: r.get(0)?,
+                path: r.get(1)?,
+                size: r.get::<_, i64>(2)? as u64,
+                action: r.get(3)?,
+                outcome: r.get(4)?,
+                detail: r.get(5)?,
+                trashed_to: r.get(6)?,
+                identity: r.get(7)?,
             })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn set_item_outcome(&self, item_id: i64, outcome: &str) -> Result<()> {
+        self.conn.lock().execute("UPDATE cleanup_items SET outcome = ?2 WHERE id = ?1", params![item_id, outcome])?;
+        Ok(())
+    }
+
+    /// Bytes NEXUS itself removed between two moments, net of anything put back.
+    pub fn cleaned_between(&self, from: i64, to: i64) -> Result<u64> {
+        let sum: i64 = self.conn.lock().query_row(
+            "SELECT COALESCE(SUM(i.size), 0) FROM cleanup_items i JOIN cleanup_runs r ON r.id = i.run_id
+             WHERE r.finished_at > ?1 AND r.finished_at <= ?2 AND i.outcome IN ('trashed', 'deleted')",
+            params![from, to],
+            |r| r.get(0),
+        )?;
+        Ok(sum.max(0) as u64)
+    }
+
+    pub fn save_snapshot(&self, scan_id: i64, taken_at: i64, full: bool, data: &[u8]) -> Result<()> {
+        self.conn.lock().execute(
+            "INSERT OR REPLACE INTO snapshots (scan_id, taken_at, full, data) VALUES (?1, ?2, ?3, ?4)",
+            params![scan_id, taken_at, full, data],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_snapshots(&self) -> Result<Vec<SnapshotRow>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare("SELECT scan_id, taken_at, full FROM snapshots ORDER BY taken_at DESC, scan_id DESC")?;
+        let rows = stmt.query_map([], |r| Ok(SnapshotRow { id: r.get(0)?, taken_at: r.get(1)?, full: r.get(2)? }))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn load_snapshot(&self, id: i64) -> Result<Option<(SnapshotRow, Vec<u8>)>> {
+        Ok(self
+            .conn
+            .lock()
+            .query_row("SELECT scan_id, taken_at, full, data FROM snapshots WHERE scan_id = ?1", [id], |r| {
+                Ok((SnapshotRow { id: r.get(0)?, taken_at: r.get(1)?, full: r.get(2)? }, r.get(3)?))
+            })
+            .optional()?)
+    }
+
+    /// Keeps two weeks in full and one snapshot a week beyond that.
+    pub fn thin_snapshots(&self, now: i64) -> Result<()> {
+        const DAY: i64 = 86_400_000;
+        self.conn.lock().execute(
+            "DELETE FROM snapshots WHERE taken_at < ?1 AND scan_id NOT IN
+               (SELECT MAX(scan_id) FROM snapshots WHERE taken_at < ?1 GROUP BY taken_at / ?2)",
+            params![now - 14 * DAY, 7 * DAY],
+        )?;
+        Ok(())
+    }
+
+    pub fn insert_alert(&self, a: &Alert) -> Result<i64> {
+        let conn = self.conn.lock();
+        conn.execute(
+            "INSERT INTO alerts (ts, kind, title, detail, route) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![a.ts, a.kind, a.title, a.detail, a.route],
+        )?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    pub fn list_alerts(&self, limit: u32) -> Result<Vec<Alert>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare("SELECT id, ts, kind, title, detail, route FROM alerts ORDER BY ts DESC LIMIT ?1")?;
+        let rows = stmt.query_map([limit], |r| {
+            Ok(Alert { id: r.get(0)?, ts: r.get(1)?, kind: r.get(2)?, title: r.get(3)?, detail: r.get(4)?, route: r.get(5)? })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
@@ -404,12 +503,13 @@ impl Db {
         conn.execute("DELETE FROM metric_samples WHERE ts < ?1", [cutoff])?;
         conn.execute("DELETE FROM scans WHERE finished_at < ?1", [cutoff])?;
         conn.execute("DELETE FROM cleanup_runs WHERE finished_at < ?1", [cutoff])?;
+        conn.execute("DELETE FROM alerts WHERE ts < ?1", [cutoff])?;
         Ok(())
     }
 
     pub fn clear_history(&self) -> Result<()> {
         self.conn.lock().execute_batch(
-            "DELETE FROM metric_samples; DELETE FROM scans; DELETE FROM cleanup_runs; DELETE FROM dir_cache;",
+            "DELETE FROM metric_samples; DELETE FROM scans; DELETE FROM cleanup_runs; DELETE FROM dir_cache; DELETE FROM alerts;",
         )?;
         Ok(())
     }
@@ -444,6 +544,8 @@ mod tests {
             items_ok: 1,
             items_failed: 0,
             items_skipped: 0,
+            bytes_restored: 0,
+            restorable: 0,
         }
     }
 
@@ -478,12 +580,64 @@ mod tests {
                     size: 42,
                     action: "trash".into(),
                     outcome: "would-trash".into(),
-                    detail: None,
+                    ..Default::default()
                 }],
             )
             .unwrap();
         assert_eq!(db.list_cleanup_runs(10).unwrap()[0].bytes_trashed, 42);
         assert_eq!(db.cleanup_items(id).unwrap()[0].outcome, "would-trash");
+    }
+
+    #[test]
+    fn restorable_items_and_restored_bytes_follow_outcomes() {
+        let db = Db::in_memory().unwrap();
+        let item = |path: &str, to: Option<&str>| CleanupItemRow {
+            path: path.into(), size: 10, action: "trash".into(), outcome: "trashed".into(),
+            trashed_to: to.map(str::to_owned), identity: to.map(|_| "1:false".into()), ..Default::default()
+        };
+        let id = db.insert_cleanup_run(&CleanupRunRow { dry_run: false, ..run("x", 1_000) }, &[item("/a", Some("/t/a")), item("/b", None)]).unwrap();
+        assert_eq!(db.list_cleanup_runs(1).unwrap()[0].restorable, 1);
+        assert_eq!(db.cleaned_between(0, 2_000).unwrap(), 20);
+        let row = db.cleanup_items(id).unwrap().into_iter().find(|i| i.path == "/a").unwrap();
+        db.set_item_outcome(row.id, "restored").unwrap();
+        let after = &db.list_cleanup_runs(1).unwrap()[0];
+        assert_eq!((after.restorable, after.bytes_restored), (0, 10));
+        assert_eq!(db.cleaned_between(0, 2_000).unwrap(), 10);
+    }
+
+    #[test]
+    fn old_snapshots_thin_to_one_a_week_and_recent_ones_stay() {
+        let db = Db::in_memory().unwrap();
+        let day = 86_400_000;
+        let now = 400 * day;
+        for n in 0..60 {
+            let id = db.insert_scan(&ScanRecord {
+                kind: "storage", started_at: 0, finished_at: now, status: "completed", roots: &[], total_bytes: 0, files: 0,
+                reclaimable: 0, inaccessible: 0, disk_used: None, disk_total: None, health_score: None, summary: serde_json::json!({}),
+            }).unwrap();
+            db.save_snapshot(id, now - (59 - n) * day, true, b"{}").unwrap();
+        }
+        db.thin_snapshots(now).unwrap();
+        let left = db.list_snapshots().unwrap();
+        assert_eq!(left.iter().filter(|s| s.taken_at >= now - 14 * day).count(), 15);
+        assert!((6..=8).contains(&left.iter().filter(|s| s.taken_at < now - 14 * day).count()));
+        db.clear_history().unwrap();
+        assert!(db.list_snapshots().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_version_one_database_upgrades_without_losing_its_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nexus.db");
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(MIGRATIONS[0]).unwrap();
+        conn.execute_batch("PRAGMA user_version = 1;
+            INSERT INTO cleanup_runs (id, source, started_at, finished_at, dry_run, mode, status) VALUES (1, 'cleaner', 1, 2, 0, 'trash', 'completed');
+            INSERT INTO cleanup_items (run_id, path, size, action, outcome) VALUES (1, '/old', 5, 'trash', 'trashed');").unwrap();
+        drop(conn);
+        let db = Db::open(&path).unwrap();
+        assert_eq!(db.cleanup_items(1).unwrap()[0].path, "/old");
+        assert_eq!(db.list_cleanup_runs(1).unwrap()[0].restorable, 0);
     }
 
     #[test]

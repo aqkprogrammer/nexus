@@ -1,6 +1,6 @@
 import { motion } from "framer-motion";
 import {
-  Activity, AppWindow, BatteryCharging, Copy, Gauge, HardDrive, History, PanelLeftClose, PanelLeftOpen, Settings,
+  Activity, AppWindow, BatteryCharging, Code2, Copy, Gauge, GitCompareArrows, House, SlidersHorizontal, HardDrive, History, PanelLeftClose, PanelLeftOpen, Settings,
   Sparkles, Trash2, Wand2, Weight, type LucideIcon,
 } from "lucide-react";
 import { useApp, useTelemetry, type Route } from "../../stores";
@@ -9,7 +9,7 @@ import { cx } from "../ui";
 
 export interface NavItem { route: Route; label: string; icon: LucideIcon; shortcut?: string }
 
-export const NAV: { group: string; items: NavItem[] }[] = [
+export const PRO_NAV: { group: string; items: NavItem[] }[] = [
   {
     group: "Overview",
     items: [{ route: "command", label: "Command Center", icon: Gauge, shortcut: "1" }],
@@ -18,6 +18,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     group: "Storage",
     items: [
       { route: "storage", label: "Storage Intelligence", icon: HardDrive, shortcut: "2" },
+      { route: "changes", label: "What Changed", icon: GitCompareArrows },
       { route: "hogs", label: "Space Hogs", icon: Weight, shortcut: "3" },
       { route: "optimize", label: "Optimization Center", icon: Wand2, shortcut: "4" },
       { route: "cleaner", label: "Smart Cleaner", icon: Trash2, shortcut: "5" },
@@ -30,6 +31,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
       { route: "performance", label: "Performance Monitor", icon: Activity, shortcut: "7" },
       { route: "battery", label: "Battery Intelligence", icon: BatteryCharging, shortcut: "8" },
       { route: "apps", label: "Applications", icon: AppWindow, shortcut: "9" },
+      { route: "developer", label: "Developer", icon: Code2 },
     ],
   },
   {
@@ -42,7 +44,31 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   },
 ];
 
+export const SIMPLE_NAV: typeof PRO_NAV = [
+  {
+    group: "Menu",
+    items: [
+      { route: "home", label: "Home", icon: House, shortcut: "1" },
+      { route: "changes", label: "What Changed", icon: GitCompareArrows, shortcut: "2" },
+      { route: "cleaner", label: "Clean Up", icon: Trash2, shortcut: "3" },
+      { route: "apps", label: "Applications", icon: AppWindow, shortcut: "4" },
+      { route: "history", label: "History and Undo", icon: History, shortcut: "5" },
+      { route: "settings", label: "Settings", icon: Settings },
+    ],
+  },
+];
+
+/** Every destination, for search and titles, whichever mode is on. */
+export const NAV = [{ group: "Home", items: SIMPLE_NAV[0].items.slice(0, 1) }, ...PRO_NAV];
+
+export function navFor(mode: string | undefined) {
+  return mode === "simple" ? SIMPLE_NAV : PRO_NAV;
+}
+
 export function Sidebar() {
+  const mode = useApp((s) => s.settings?.mode);
+  const update = useApp((s) => s.updateSettings);
+  const simple = mode === "simple";
   const route = useApp((s) => s.route);
   const navigate = useApp((s) => s.navigate);
   const collapsed = useApp((s) => s.sidebarCollapsed);
@@ -65,13 +91,13 @@ export function Sidebar() {
         {!collapsed && (
           <div className="min-w-0">
             <div className="display text-[15px] font-semibold tracking-[0.2em] text-ink">NEXUS</div>
-            <div className="truncate text-[10px] text-faint">Understand. Optimize. Evolve.</div>
+            <div className="truncate text-[11px] text-faint">Understand. Optimize. Evolve.</div>
           </div>
         )}
       </div>
 
       <nav aria-label="Main" className="flex-1 space-y-4 overflow-y-auto px-2.5 pb-3">
-        {NAV.map(({ group, items }) => (
+        {navFor(mode).map(({ group, items }) => (
           <div key={group}>
             {!collapsed && <div className="label px-2.5 pb-1.5">{group}</div>}
             <ul className="space-y-0.5">
@@ -91,7 +117,7 @@ export function Sidebar() {
                       )}
                       <Icon size={16} strokeWidth={1.7} className={cx("relative shrink-0", active && "text-accent")} />
                       {!collapsed && <span className="relative truncate">{item.label}</span>}
-                      {!collapsed && item.shortcut && <span className="mono relative ml-auto text-[10px] text-faint">⌘{item.shortcut}</span>}
+                      {!collapsed && item.shortcut && <span className="mono relative ml-auto text-[11px] text-faint">⌘{item.shortcut}</span>}
                     </button>
                   </li>
                 );
@@ -101,14 +127,21 @@ export function Sidebar() {
         ))}
       </nav>
 
+      <div className="px-2.5 pb-2">
+        <button type="button" title={simple ? "Show every screen" : "Show only the essentials"}
+          onClick={() => { void update({ mode: simple ? "pro" : "simple" }); navigate(simple ? "command" : "home"); }}
+          className={cx("flex h-8 w-full items-center gap-2.5 rounded-lg border border-line px-2.5 text-xs text-soft hover:text-ink", collapsed && "justify-center px-0")}>
+          <SlidersHorizontal size={14} className="shrink-0" aria-hidden />{collapsed ? <span className="sr-only">Switch mode</span> : simple ? "Switch to Pro" : "Switch to Simple"}
+        </button>
+      </div>
       <div className={cx("flex items-center gap-2.5 border-t border-line p-3", collapsed && "flex-col")}>
         <Ring value={health?.overall ?? null} size={34} stroke={3}>
-          <span className="mono text-[10px] text-ink">{health ? Math.round(health.overall) : "--"}</span>
+          <span className="mono text-[11px] text-ink">{health ? Math.round(health.overall) : "--"}</span>
         </Ring>
         {!collapsed && (
           <div className="min-w-0 flex-1">
             <div className="text-xs text-ink">{health?.status ?? "Reading…"}</div>
-            <div className="text-[10px] text-faint">NEXUS heuristic</div>
+            <div className="text-[11px] text-faint">NEXUS heuristic</div>
           </div>
         )}
         <button type="button" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title="Toggle sidebar (⌘B)" onClick={toggle} className="grid size-7 place-items-center rounded-md text-soft hover:bg-white/5 hover:text-ink">

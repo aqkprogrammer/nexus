@@ -38,6 +38,9 @@ for i in $(seq 1 60); do write "Documents/many/note$i.txt" 2000; done
 head -c 4000000 /dev/urandom > "$OUT/dup.bin"
 for d in Documents Downloads Desktop; do mkdir -p "$FAKE/$d"; cp "$OUT/dup.bin" "$FAKE/$d/copy.bin"; done
 rm "$OUT/dup.bin"
+write "Documents/shared.bin" 3000000
+sync
+cp -c "$FAKE/Documents/shared.bin" "$FAKE/Documents/shared copy.bin"
 mkfile -n 8g "$FAKE/project/vm-disk.raw"
 echo '{"name":"p"}' > "$FAKE/project/package.json"
 
@@ -80,6 +83,7 @@ report() {
   sed -n "$(($1 + 1)),$2p" "$OUT/run.log" | while read -r line; do
     case "$line" in
       "SHOT "*) WID=$(window_id); [ -n "$WID" ] && screencapture -x -o -l "$WID" "$OUT/shots/${line#SHOT }.png" ;;
+      GROW) write "Documents/grown.bin" 60000000 ;;
       *) echo "$line" ;;
     esac
   done

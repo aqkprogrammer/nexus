@@ -65,6 +65,16 @@ export const api = {
   clearHistory: () => call<void>("clear_history"),
   exportReport: (path: string) => call<void>("export_report", { path }),
 
+  listAlerts: (limit: number) => call<T.Alert[]>("list_alerts", { limit }),
+  jobRunning: (kind: string) => call<boolean>("job_running", { kind }),
+  takePendingRoute: () => call<string | null>("take_pending_route"),
+  crashLog: () => call<string | null>("crash_log"),
+  listSnapshots: () => call<T.SnapshotRow[]>("list_snapshots"),
+  compareSnapshots: (from: number, to: number) => call<T.ChangeReport>("compare_snapshots", { from, to }),
+  getDeveloperReport: () => call<T.DeveloperReport | null>("get_developer_report"),
+  measureFreeable: (path: string) => call<number>("measure_freeable", { path }),
+  restoreItems: (runId: number, itemIds: number[]) => call<T.RestoreResult>("restore_items", { runId, itemIds }),
+
   startStorageScan: (deep: boolean) => call<void>("start_storage_scan", { deep }),
   getStorageSummary: () => call<T.ScanSummary | null>("get_storage_summary"),
   getStorageTree: (path: string | null, depth: number) => call<T.TreeNode | null>("get_storage_tree", { path, depth }),

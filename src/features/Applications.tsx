@@ -90,7 +90,7 @@ function AppDrawer({ app, onClose, onRemoved }: { app: AppInfo | null; onClose: 
                   })} />}
                   <div className="min-w-0 flex-1">
                     <div className="text-xs text-ink">{item.label}</div>
-                    <div className="mono truncate text-[10px] text-faint" title={item.path}>{shortPath(item.path, home)}</div>
+                    <div className="mono truncate text-[11px] text-faint" title={item.path}>{shortPath(item.path, home)}</div>
                   </div>
                   <span className="mono shrink-0 text-xs text-soft">{bytes(item.size)}</span>
                 </li>

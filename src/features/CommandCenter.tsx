@@ -33,7 +33,7 @@ function MetricCard({ metric, history, ts, index }: { metric: Metric; history: H
       <div className="mt-2 flex items-center justify-between gap-2">
         <Status tone={metric.tone}>{metric.status}</Status>
       </div>
-      <div className="mono mt-1 text-[10px] text-faint">Updated {ago(ts)}</div>
+      <div className="mono mt-1 text-[11px] text-faint">Updated {ago(ts)}</div>
     </motion.article>
   );
 }

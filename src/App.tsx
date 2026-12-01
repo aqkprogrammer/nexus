@@ -2,14 +2,18 @@ import { Component, useEffect, useRef, type ComponentType, type ReactNode } from
 import { motion } from "framer-motion";
 import { Background, CommandPalette, ContextMenu, JobDock, MockBanner, TitleBar, Toasts } from "./components/shell/Chrome";
 import { PlanDialog } from "./components/shell/PlanDialog";
-import { NAV, Sidebar } from "./components/shell/Sidebar";
+import { NAV, navFor, Sidebar } from "./components/shell/Sidebar";
 import { Button, ErrorState } from "./components/ui";
+import { useFocusTrap } from "./components/ui/interactive";
 import { Advisor } from "./features/Advisor";
 import { Applications } from "./features/Applications";
 import { Battery } from "./features/Battery";
+import { Changes } from "./features/Changes";
 import { Cleaner } from "./features/Cleaner";
 import { CommandCenter } from "./features/CommandCenter";
+import { Developer } from "./features/Developer";
 import { Duplicates } from "./features/Duplicates";
+import { Home } from "./features/Home";
 import { History } from "./features/History";
 import { Optimize } from "./features/Optimize";
 import { Performance } from "./features/Performance";
@@ -20,7 +24,7 @@ import { FolderAccess } from "./features/shared";
 import { useApp, useMenu, usePlan, type Route } from "./stores";
 
 const SCREENS: Record<Route, ComponentType> = {
-  command: CommandCenter, storage: Storage, hogs: SpaceHogs, optimize: Optimize, cleaner: Cleaner, duplicates: Duplicates,
+  home: Home, changes: Changes, developer: Developer, command: CommandCenter, storage: Storage, hogs: SpaceHogs, optimize: Optimize, cleaner: Cleaner, duplicates: Duplicates,
   performance: Performance, battery: Battery, apps: Applications, ai: Advisor, history: History, settings: Settings,
 };
 
@@ -43,12 +47,16 @@ class ScreenBoundary extends Component<{ children: ReactNode }, { error: string 
 function Onboarding() {
   const settings = useApp((s) => s.settings);
   const update = useApp((s) => s.updateSettings);
+  const trap = useFocusTrap(Boolean(settings && !settings.onboarded));
   if (!settings || settings.onboarded) return null;
-  const finish = () => void update({ onboarded: true });
+  const finish = () => {
+    void update({ onboarded: true, mode: "simple" });
+    useApp.getState().navigate("home");
+  };
   return (
     <motion.div className="fixed inset-0 z-40 grid place-items-center bg-black/65 backdrop-blur-md" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-      <motion.div role="dialog" aria-label="Welcome to NEXUS" initial={{ y: 16, scale: 0.98 }} animate={{ y: 0, scale: 1 }}
-        className="glass glass-edge w-[620px] bg-[var(--panel-solid)]">
+      <motion.div ref={trap} role="dialog" aria-modal="true" aria-label="Welcome to NEXUS" initial={{ y: 16, scale: 0.98 }} animate={{ y: 0, scale: 1 }}
+        className="glass glass-edge w-[620px] bg-[var(--panel-solid)] outline-none">
         <FolderAccess onDone={finish} />
         <div className="flex items-center justify-between border-t border-line px-6 py-3">
           <span className="text-xs text-soft">The dashboard works without any folder access.</span>
@@ -94,7 +102,6 @@ function useAmbient() {
 
 function useShortcuts() {
   useEffect(() => {
-    const routes = NAV.flatMap((g) => g.items).filter((i) => i.shortcut);
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         useMenu.getState().hide();
@@ -102,7 +109,7 @@ function useShortcuts() {
       }
       if (!e.metaKey) return;
       const app = useApp.getState();
-      const target = routes.find((r) => r.shortcut === e.key);
+      const target = navFor(app.settings?.mode).flatMap((g) => g.items).find((r) => r.shortcut === e.key);
       if (target) {
         e.preventDefault();
         app.navigate(target.route);
@@ -137,6 +144,7 @@ export function App() {
       <Sidebar />
       <div className="relative flex min-w-0 flex-1 flex-col">
         <TitleBar />
+        <div className="sr-only" role="status" aria-live="polite">{NAV.flatMap((g) => g.items).find((i) => i.route === route)?.label}</div>
         <main ref={main} className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
           <div className="mx-auto max-w-[1500px]">
             <div key={route} className="screen-in">

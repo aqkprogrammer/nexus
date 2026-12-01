@@ -38,6 +38,12 @@ NEXUS runs entirely on your Mac. There is no account, server or analytics, and f
 
 | Screen | What you get |
 | --- | --- |
+| **Home** (Simple mode) | One button, one answer: what you can safely free, and what grew |
+| **What Changed** | The folders that grew or shrank between any two scans |
+| **Developer** | Rebuildable space by project, when you last worked on it, and what removing it would really free |
+| **Menu bar** | Live readings, quick actions and background monitoring with the window closed |
+| **Alerts** | Low space, sudden growth, memory pressure and runaway apps |
+| **Undo** | Puts cleaned items back from the Trash |
 | **Command Center** | Health score across five subsystems, ten live metric cards with history, system overview |
 | **Storage Intelligence** | Category breakdown, Holographic Map treemap, file explorer, largest files |
 | **Space Hogs** | Large videos, installers, archives, VMs, Docker, DerivedData, `node_modules`, build output, backups, unused downloads, AI models |
@@ -49,7 +55,7 @@ NEXUS runs entirely on your Mac. There is no account, server or analytics, and f
 | **Applications** | Bundle and data size, version, bundle ID, associated files, uninstall review |
 | **NEXUS AI** | Local, deterministic recommendations with cause, impact, estimate and risk |
 | **Scan History** | Health, storage, CPU and memory trends, an item-level cleanup log, health reports |
-| **Settings** | Five themes, accent colors, animation intensity, exclusions, cleanup, privacy, retention |
+| **Settings** | Seven themes including Daylight and Match macOS, accent colors, animation intensity, exclusions, cleanup, privacy, retention |
 
 Across the app: command palette and global search (`⌘K`), keyboard shortcuts, context menus, native notifications, toasts, dry-run mode, cancellable scans and cleanups, and skeleton, empty, error and permission states.
 
@@ -175,6 +181,14 @@ NEXUS AI only proposes. Each recommendation opens the screen where you review an
 | --- | --- |
 | ![Obsidian theme](docs/screenshots/theme-obsidian.webp) | ![Holographic theme](docs/screenshots/theme-holographic.webp) |
 
+### 9. Always on
+
+Closing the window removes it and its web process, and NEXUS keeps watching from the menu bar. **What Changed** compares folder sizes between scans and names the deepest folders responsible, without counting the same bytes twice. Folders only one scan could see are left out rather than reported as growth. Scheduled scans read every file; quick rescans reuse settled folders and are labelled as approximate.
+
+**Undo** restores an item only if it is the same one that was moved and nothing has taken its place. It covers items moved to the Trash, until the Trash is emptied. Permanent deletions cannot be undone.
+
+> The screenshots above predate Simple mode, the light theme and these screens.
+
 ## Tech stack
 
 ### Frontend
@@ -202,7 +216,6 @@ NEXUS AI only proposes. Each recommendation opens the screen where you review an
 | [sysinfo](https://github.com/GuillaumeGomez/sysinfo) | 0.40 | CPU, processes, sensors, volumes |
 | [rayon](https://github.com/rayon-rs/rayon) | 1.12 | Bounded parallel filesystem work |
 | [blake3](https://github.com/BLAKE3-team/BLAKE3) | 1.8 | Cryptographic file hashing |
-| [trash](https://github.com/Byron/trash-rs) | 5.2 | Moves items to the Trash through `NSFileManager` |
 | [plist](https://github.com/ebarnard/rust-plist) | 1.10 | Reads `Info.plist` and `diskutil` output |
 | [objc2](https://github.com/madsmtm/objc2) | 0.6 | `NSWorkspace` and `NSProcessInfo` |
 | [io-kit-sys](https://github.com/jtakakura/io-kit-rs) and [core-foundation](https://github.com/servo/core-foundation-rs) | 0.5, 0.10 | IOKit registry access |
@@ -218,6 +231,9 @@ NEXUS AI only proposes. Each recommendation opens the screen where you review an
 | `sysctl` | Memory pressure, core counts, CPU brand, OS build |
 | `proc_pid_rusage` | Activity Monitor's physical footprint for each process |
 | `NSProcessInfo` | Thermal state |
+| `NSFileManager` | Moves items to the Trash and reports where they went, for Undo |
+| `getattrlist` clone attributes | APFS shared storage, so savings are real |
+| Status item and activation policy | Menu bar presence |
 | `NSWorkspace` | Application icons |
 | `system_profiler` | Model, chip, Apple's battery condition and maximum capacity |
 | `diskutil` | Drive name, SMART status, file system, encryption |
@@ -241,7 +257,7 @@ flowchart TB
     end
 
     subgraph Core["Rust core"]
-        Commands["commands/: 43 IPC commands"]
+        Commands["commands/: 51 IPC commands"]
         Jobs["jobs.rs: cancellation and bounded worker pool"]
         Telemetry["system/telemetry: 2 second sampler"]
         Scanner["storage/: scanner and explorer"]
@@ -443,6 +459,8 @@ erDiagram
 | `dir_cache` | Listings of unchanged folders, to speed up rescans |
 | `cleanup_runs` | One row per cleanup, including dry runs |
 | `cleanup_items` | What happened to every item in a cleanup |
+| `snapshots` | Folder sizes per scan: two weeks in full, then one a week |
+| `alerts` | Alerts that fired |
 | `metric_samples` | Five-minute rollups for long-term trends |
 
 Retention is configurable, and history can be cleared from Settings.
@@ -454,7 +472,9 @@ Retention is configurable, and history can be cleared from Settings.
 | Area | Commands |
 | --- | --- |
 | Settings and access | `get_settings`, `save_settings`, `approve_root`, `revoke_root`, `get_permissions`, `open_privacy_settings` |
-| Jobs | `cancel_job`, `job_running` |
+| Jobs and app | `cancel_job`, `job_running`, `take_pending_route`, `crash_log` |
+| Changes and developer | `list_snapshots`, `compare_snapshots`, `get_developer_report`, `measure_freeable` |
+| Alerts and Undo | `list_alerts`, `restore_items` |
 | System | `get_overview`, `get_telemetry`, `get_history`, `get_metric_trends` |
 | Processes | `list_processes`, `terminate_process`, `open_activity_monitor` |
 | Storage | `start_storage_scan`, `get_storage_summary`, `get_storage_tree`, `list_directory`, `measure_directory`, `search_files`, `reveal_in_finder` |
@@ -475,6 +495,7 @@ Retention is configurable, and history can be cleared from Settings.
 | `duplicates://progress`, `duplicates://done` | Phase, hashing progress, final report |
 | `cleanup://progress` | Items done, current path, bytes processed |
 | `cleanup://reconciled` | Updated scan, cleaner and duplicate results after a cleanup |
+| `alerts://new`, `cleanup://restored`, `app://navigate` | A new alert, a finished Undo, a screen requested from the menu bar |
 | `apps://size`, `apps://done` | Size of each application as it is measured |
 
 Errors serialize as `{ kind, message }`. Kinds are `io`, `database`, `serialization`, `safety`, `permission`, `not_found`, `invalid`, `busy`, `unavailable` and `cancelled`.
@@ -562,8 +583,10 @@ Measured on an Apple M4 MacBook Pro with 16 GB of RAM.
 | Idle CPU, unfocused | About 2% of one core |
 | Idle CPU, animation off | Under 1% of one core |
 | Memory, including the webview | About 190 MB |
-| App bundle | About 9 MB |
-| Disk image | About 5 MB |
+| Menu bar only, window closed | 0.4% of one core, 17 MB footprint |
+| Full home scan, optimized | 6.7 million files, 271 GB, in 42 seconds; 27 seconds reusing settled folders |
+| App bundle, Intel and Apple silicon | About 18 MB |
+| Disk image | About 9 MB |
 
 ## Getting started
 
@@ -620,9 +643,9 @@ brew upgrade rust
 
 | Layer | Count | Covers |
 | --- | --- | --- |
-| Rust unit tests | 143, plus 1 opt-in | Safety rules, symlink swaps, plan execution, scanner edge cases, duplicates, result updates, health, advisor, migrations |
-| Frontend unit tests | 17 | Treemap geometry, formatting, scoring |
-| End-to-end, real app | 42 checks, 27 disk assertions | The real binary and webview on a disposable disk image, including real cleanups, Stop, Empty Trash and an uninstall |
+| Rust unit tests | 177, plus 1 opt-in | Safety rules, symlink swaps, plan execution, scanner edge cases, duplicates, result updates, health, advisor, migrations |
+| Frontend unit tests | 31 | Treemap geometry, formatting, scoring, contrast in every theme |
+| End-to-end, real app | 61 checks, 27 disk assertions | The real binary and webview on a disposable disk image, including real cleanups, Stop, Undo, Empty Trash, an uninstall, and running with no window |
 
 ```bash
 pnpm test
@@ -672,7 +695,10 @@ NEXUS shows "Unavailable" instead of guessing.
 - **Other users' processes,** such as `WindowServer`, can report zero CPU and disk because macOS restricts those figures without root.
 - **Battery fields** vary by macOS version. NEXUS checks both the current and older IOKit layouts, and takes condition and maximum capacity from Apple's own report.
 - **"System & unscanned"** is used space minus what was scanned. It isn't a measurement of macOS itself.
-- **Duplicate savings** can be lower than shown, because APFS clones share storage and can't be told apart.
+- **Duplicate savings** count only storage each copy really holds. APFS clones are listed and free nothing.
+- **Developer savings** are a floor. Package managers share files between projects, so what a folder frees can be far less than its size.
+- **Other sizes** (map, Space Hogs, cleaner) are space occupied, which for clones can exceed what removing them frees.
+- **Hard links** share their size equally between their locations.
 - **Moving to the Trash doesn't free space** until the Trash is emptied, and results say so.
 - **Software can't restore battery capacity.** NEXUS never claims otherwise.
 
@@ -700,6 +726,11 @@ nexus/
 │       ├── apps/               Bundles, associated files, leftovers
 │       ├── safety.rs           Path validation
 │       ├── plan.rs             Preview and execution engine
+│       ├── changes.rs          What Changed
+│       ├── restore.rs          Undo
+│       ├── alerts.rs           Alert rules
+│       ├── projects.rs         Developer view
+│       ├── tray.rs             Menu bar and window lifecycle
 │       ├── reconcile.rs        Updates held results after a cleanup
 │       ├── duplicates.rs       Hashing pipeline
 │       ├── advisor.rs          Recommendation rules
@@ -723,8 +754,8 @@ nexus/
 
 **Tested against stand-ins only:** Docker prune, and Finder's Empty Trash fallback. Neither has run against a real Docker daemon or the real Finder, and NEXUS's parsing of `docker system df` hasn't been checked against a live daemon.
 
-**Built but not yet exercised:** scheduled scans and launch at login.
+**Built but not yet exercised:** the scheduled-scan timer, launch at login, alerts firing on a live system, clicking the menu bar items by hand, and a VoiceOver session. Their logic is tested.
 
-**Not yet tested:** Intel Macs, and macOS versions other than 27.
+**Not yet tested:** the Intel build, which compiles but has not been run, and macOS versions other than 27.
 
-**Planned:** an optional LLM provider behind the existing `AdvisorProvider` interface, and a signed, notarized release.
+**Planned:** an optional LLM provider behind the existing `AdvisorProvider` interface, and licensing and updates, and a signed, notarized release.

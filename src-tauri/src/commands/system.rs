@@ -2,6 +2,7 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::advisor::{self, AdvisorReport, Facts, LocalRules};
+use crate::alerts::Alert;
 use crate::db::{CleanupItemRow, CleanupRunRow, MetricRow, ScanRow};
 use crate::error::{NexusError, Result};
 use crate::report::HealthExport;
@@ -96,6 +97,11 @@ pub fn list_cleanup_runs(state: State<'_, AppState>, limit: u32) -> Result<Vec<C
 #[tauri::command(async)]
 pub fn get_cleanup_items(state: State<'_, AppState>, run_id: i64) -> Result<Vec<CleanupItemRow>> {
     state.db.cleanup_items(run_id)
+}
+
+#[tauri::command(async)]
+pub fn list_alerts(state: State<'_, AppState>, limit: u32) -> Result<Vec<Alert>> {
+    state.db.list_alerts(limit)
 }
 
 #[tauri::command(async)]

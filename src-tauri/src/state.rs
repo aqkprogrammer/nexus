@@ -31,6 +31,7 @@ pub struct AppState {
     pub overview: RwLock<Option<SystemOverview>>,
     pub plans: Mutex<HashMap<u64, Plan>>,
     pub next_plan: AtomicU64,
+    pub pending_route: Mutex<Option<String>>,
     pub data_dir: PathBuf,
     pub cache_dir: PathBuf,
 }

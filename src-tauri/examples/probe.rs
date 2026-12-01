@@ -61,15 +61,42 @@ fn main() {
     let pool = io_pool().unwrap();
     let roots: Vec<PathBuf> = std::env::args().skip(1).map(PathBuf::from).collect();
     if !roots.is_empty() {
-        let started = Instant::now();
         let options = ScanOptions {
             roots,
             exclusions: nexus_lib::settings::Settings::default().exclusions.iter().map(PathBuf::from).collect(),
             home: home_dir(),
             old_file_months: 12,
             cache: None,
+            settle_secs: 0,
         };
+        let again = |cache: Vec<(String, nexus_lib::db::DirCacheEntry)>| ScanOptions {
+            roots: options.roots.clone(),
+            exclusions: options.exclusions.clone(),
+            home: home_dir(),
+            old_file_months: 12,
+            cache: Some(cache.into_iter().collect()),
+            settle_secs: 2 * 86_400,
+        };
+        let (second_options, first_cache) = {
+            let probe = ScanOptions { cache: None, settle_secs: 2 * 86_400, ..again(Vec::new()) };
+            let (_, cache) = scanner::run(probe, &CancelToken::default(), &pool, |_| {});
+            (again(cache.clone()), cache.len())
+        };
+        let timer = Instant::now();
+        let (quick, _) = scanner::run(second_options, &CancelToken::default(), &pool, |_| {});
+        println!("quick     {:.2?}, reused {} of {first_cache} cached folders", timer.elapsed(), quick.summary.reused_directories);
+        let started = Instant::now();
         let (result, cache) = scanner::run(options, &CancelToken::default(), &pool, |_| {});
+        use nexus_lib::changes::{compare, Snapshot};
+        let (a, b) = (Snapshot::capture(&quick, &[]), Snapshot::capture(&result, &[]));
+        let timer = Instant::now();
+        let (changes, net, _) = compare(&a, &b);
+        println!("changes   {} reported, net {net} bytes, {:.2?}; snapshot {} entries, {} KB, floor {}", changes.len(), timer.elapsed(),
+            b.sizes.len(), serde_json::to_vec(&b).unwrap().len() / 1024, b.floor);
+        let timer = Instant::now();
+        let dev = nexus_lib::projects::build(&result.summary.hogs, Some(&result.tree), &home_dir());
+        println!("developer {} projects, {}, {} without a lockfile, {} simulators, {:.2?}", dev.projects.len(),
+            nexus_lib::advisor::gb(dev.projects.iter().map(|p| p.total).sum()), dev.projects.iter().filter(|p| !p.has_lockfile).count(), dev.simulators.len(), timer.elapsed());
         let s = &result.summary;
         println!(
             "scan      {} in {:.2?}: {} files, {} dirs, {} denied, {} hogs, {} top files, {} cacheable dirs",

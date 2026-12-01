@@ -8,10 +8,12 @@ use super::notify;
 use crate::advisor::gb;
 use crate::apps::{self, leftovers, AppInfo, AssociatedItem};
 use crate::cleaner::{self, CleanerReport};
-use crate::db::ScanRecord;
+use crate::changes::{self, ChangeReport, Snapshot};
+use crate::db::{ScanRecord, SnapshotRow};
 use crate::duplicates::{self, DuplicateOptions, DuplicateReport};
 use crate::error::{NexusError, Result};
 use crate::jobs::{io_pool, CancelToken, JobGuard};
+use crate::projects::{self, DeveloperReport};
 use crate::state::AppState;
 use crate::storage::explorer::{self, Entry, Listing};
 use crate::storage::scanner::{self, Node, ScanOptions, ScanResult, ScanSummary};
@@ -60,6 +62,9 @@ pub fn begin_storage_scan(app: &AppHandle, state: &AppState, deep: bool) -> Resu
 
 fn run_storage_scan(app: &AppHandle, roots: Vec<PathBuf>, deep: bool, guard: JobGuard) -> Result<()> {
     let state = app.state::<AppState>();
+    // A full read at least weekly bounds how long a cached folder can be out of date.
+    let last_full = state.db.get_setting("last_full_scan").ok().flatten().and_then(|v| v.parse::<i64>().ok());
+    let deep = deep || last_full.is_none_or(|t| now_ms() - t > 7 * 86_400_000);
     let cache = if deep { None } else { state.db.load_dir_cache().ok() };
     let (old_file_months, exclusions) = {
         let settings = state.settings.read();
@@ -71,6 +76,7 @@ fn run_storage_scan(app: &AppHandle, roots: Vec<PathBuf>, deep: bool, guard: Job
         home: home_dir(),
         old_file_months,
         cache,
+        settle_secs: 2 * 86_400,
     };
     let pool = io_pool()?;
     let progress_app = app.clone();
@@ -99,17 +105,72 @@ fn run_storage_scan(app: &AppHandle, roots: Vec<PathBuf>, deep: bool, guard: Job
         })?;
         let persisted = ScanResult { summary: summary.clone(), tree: result.tree.pruned(0) };
         state.db.save_tree(id, &serde_json::to_vec(&persisted)?)?;
-        notify(
-            app,
-            "Storage scan complete",
-            &format!("{} analyzed across {} files.", gb(summary.total_bytes), summary.files),
-        );
+        if deep {
+            let _ = state.db.set_setting("last_full_scan", &summary.finished_at.to_string());
+        }
+        let change = record_snapshot(&state, id, &result, deep);
+        let mut body = format!("{} analyzed across {} files.", gb(summary.total_bytes), summary.files);
+        if let Some(net) = change.filter(|n| n.unsigned_abs() >= 500_000_000) {
+            let verb = if net > 0 { "grew" } else { "shrank" };
+            body = format!("Your files {verb} by {} since the previous scan.", gb(net.unsigned_abs()));
+        }
+        notify(app, "Storage scan complete", &body);
         *state.storage.write() = Some(Arc::new(result));
     }
     let completed = state.storage.read().as_ref().map(|r| r.summary.clone());
     drop(guard);
     let _ = app.emit("storage://done", serde_json::json!({ "summary": completed }));
     Ok(())
+}
+
+/// Saves this scan's folder sizes and returns the net change since the one before.
+fn record_snapshot(state: &AppState, id: i64, result: &ScanResult, full: bool) -> Option<i64> {
+    let settings = state.settings.read().clone();
+    if !settings.record_history {
+        return None;
+    }
+    let snapshot = Snapshot::capture(result, &settings.exclusions);
+    let previous = state.db.list_snapshots().ok()?.first().map(|s| s.id);
+    let bytes = serde_json::to_vec(&snapshot).ok()?;
+    state.db.save_snapshot(id, result.summary.finished_at, full, &bytes).ok()?;
+    let _ = state.db.thin_snapshots(now_ms());
+    let (_, old) = state.db.load_snapshot(previous?).ok()??;
+    let old: Snapshot = serde_json::from_slice(&old).ok()?;
+    Some(changes::compare(&old, &snapshot).1)
+}
+
+#[tauri::command(async)]
+pub fn list_snapshots(state: State<'_, AppState>) -> Result<Vec<SnapshotRow>> {
+    state.db.list_snapshots()
+}
+
+#[tauri::command(async)]
+pub fn compare_snapshots(state: State<'_, AppState>, from: i64, to: i64) -> Result<ChangeReport> {
+    let load = |id| -> Result<(SnapshotRow, Snapshot)> {
+        let (row, data) = state
+            .db
+            .load_snapshot(id)?
+            .ok_or_else(|| NexusError::NotFound("That scan is no longer stored.".into()))?;
+        Ok((row, serde_json::from_slice(&data)?))
+    };
+    let ((old_row, old), (new_row, new)) = (load(from)?, load(to)?);
+    let cleaned = state.db.cleaned_between(old_row.taken_at, new_row.taken_at)?;
+    let approximate = !(old_row.full && new_row.full);
+    Ok(changes::report(old_row.taken_at, new_row.taken_at, &old, &new, approximate, cleaned))
+}
+
+/// What removing a folder would really free, as opposed to how big it looks.
+#[tauri::command(async)]
+pub fn measure_freeable(state: State<'_, AppState>, path: String) -> Result<u64> {
+    let resolved = state.ensure_approved(Path::new(&path))?;
+    let pool = io_pool()?;
+    Ok(pool.install(|| crate::storage::clones::freeable(&resolved, &CancelToken::default())))
+}
+
+#[tauri::command(async)]
+pub fn get_developer_report(state: State<'_, AppState>) -> Option<DeveloperReport> {
+    let held = state.storage.read().clone()?;
+    Some(projects::build(&held.summary.hogs, Some(&held.tree), &home_dir()))
 }
 
 #[tauri::command(async)]

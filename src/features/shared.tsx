@@ -8,6 +8,7 @@ import { baseName, bytes, count, dateFromSeconds, shortPath } from "../lib/forma
 import { toast, useApp, useMenu, usePlan } from "../stores";
 import type { FileKind } from "../lib/types";
 import { Button, KeyValue, Tag } from "../components/ui";
+import { useFocusTrap } from "../components/ui/interactive";
 
 export function useLoad<R>(load: () => Promise<R>, deps: DependencyList) {
   const [data, setData] = useState<R | null>(null);
@@ -69,15 +70,16 @@ export function itemMenu(path: string, source: string, onDetails?: () => void, o
 export function Drawer({ open, onClose, title, subtitle, children, footer }: {
   open: boolean; onClose: () => void; title: string; subtitle?: string; children: ReactNode; footer?: ReactNode;
 }) {
+  const trap = useFocusTrap(open, onClose);
   // Portaled: a backdrop-filter ancestor would otherwise become the containing block.
   return createPortal(
     <AnimatePresence>
       {open && (
         <>
           <motion.div className="fixed inset-0 z-[35] bg-black/35" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
-          <motion.aside role="dialog" aria-label={title} initial={{ x: 40, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: 40, opacity: 0 }}
+          <motion.aside ref={trap} role="dialog" aria-modal="true" aria-label={title} initial={{ x: 40, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: 40, opacity: 0 }}
             transition={{ type: "spring", stiffness: 380, damping: 38 }}
-            className="glass glass-edge fixed bottom-3 right-3 top-[60px] z-[35] flex w-[420px] flex-col bg-[var(--panel-solid)]">
+            className="glass glass-edge fixed bottom-3 right-3 top-[60px] z-[35] flex w-[420px] flex-col bg-[var(--panel-solid)] outline-none">
             <header className="flex items-start gap-3 border-b border-line px-5 py-4">
               <div className="min-w-0 flex-1">
                 <h3 className="display truncate text-lg text-ink">{title}</h3>

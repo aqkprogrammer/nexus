@@ -4,6 +4,7 @@ import {
   AppWindow, ChevronDown, ChevronRight, Code2, Container, Globe, ListChecks, Radar as RadarIcon, ShieldCheck, Sparkles, Trash2, TriangleAlert, type LucideIcon,
 } from "lucide-react";
 import { Button, Check, EmptyState, Panel, RiskBadge, ScreenHeader, Status, Tag, cx } from "../components/ui";
+import { VirtualList, rowProps } from "../components/ui/interactive";
 import { api } from "../lib/ipc";
 import { ago, bytes, count, dateFromSeconds, shortPath } from "../lib/format";
 import { useCleaner, usePlan } from "../stores";
@@ -31,7 +32,7 @@ function TargetRow({ target }: { target: CleanerTarget }) {
   };
   return (
     <div className="border-b border-line/50 last:border-0">
-      <div className="row-hover flex items-center gap-3 px-5 py-2.5" onClick={() => target.items.length && setOpen((v) => !v)}>
+      <div className="row-hover flex items-center gap-3 px-5 py-2.5" aria-expanded={open} {...rowProps(() => { if (target.items.length) setOpen((v) => !v); }, `${target.title}, ${bytes(target.total)}`)}>
         <Check label={`Select ${target.title}`} checked={all} indeterminate={picked.length > 0 && !all}
           onChange={(on) => set(target.items.map((i) => i.id), on)} />
         <span className="text-faint">{target.items.length > 0 ? (open ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : <span className="inline-block w-3.5" />}</span>
@@ -55,18 +56,14 @@ function TargetRow({ target }: { target: CleanerTarget }) {
             <p className="flex items-start gap-1.5 px-5 pb-2 pl-[72px] text-xs text-soft">
               <ShieldCheck size={12} className="mt-0.5 shrink-0 text-accent" />{target.effect}
             </p>
-            <ul className="max-h-64 overflow-y-auto pb-2">
-              {target.items.slice(0, 300).map((item) => (
-                <li key={item.id} onContextMenu={itemMenu(item.path, "cleaner")} onDoubleClick={() => reveal(item.path)}
-                  className="row-hover flex h-8 items-center gap-3 pl-[72px] pr-5">
-                  <Check label={`Select ${item.name}`} checked={selected.has(item.id)} onChange={(on) => set([item.id], on)} />
-                  <span className="min-w-0 flex-1 truncate text-xs text-ink" title={item.path}>{shortPath(item.path, home)}</span>
-                  <span className="mono shrink-0 text-[10px] text-faint">{dateFromSeconds(item.modified)}</span>
-                  <span className="mono w-16 shrink-0 text-right text-xs text-soft">{bytes(item.size)}</span>
-                </li>
-              ))}
-              {target.items.length > 300 && <li className="pl-[72px] pt-1 text-xs text-faint">Showing the 300 largest of {count(target.items.length)} items.</li>}
-            </ul>
+            <VirtualList label={`Items in ${target.title}`} items={target.items} rowHeight={32} maxHeight={256} className="mb-2" keyOf={(i) => i.id} render={(item) => (
+              <div onContextMenu={itemMenu(item.path, "cleaner")} onDoubleClick={() => reveal(item.path)} className="row-hover flex h-full items-center gap-3 pl-[72px] pr-5">
+                <Check label={`Select ${item.name}`} checked={selected.has(item.id)} onChange={(on) => set([item.id], on)} />
+                <span className="min-w-0 flex-1 truncate text-xs text-ink" title={item.path}>{shortPath(item.path, home)}</span>
+                <span className="mono shrink-0 text-[11px] text-faint">{dateFromSeconds(item.modified)}</span>
+                <span className="mono w-16 shrink-0 text-right text-xs text-soft">{bytes(item.size)}</span>
+              </div>
+            )} />
           </motion.div>
         )}
       </AnimatePresence>
@@ -122,14 +119,12 @@ function TrashPanel({ report, onDone }: { report: CleanerReport; onDone: () => v
             <span className="mono ml-auto text-[13px] text-ink">{bytes(trash.total)}</span>
           </button>
           {open && (
-            <ul className="max-h-56 overflow-y-auto pb-2">
-              {trash.items.slice(0, 200).map((item) => (
-                <li key={item.id} className="flex h-7 items-center gap-3 px-5 pl-11">
-                  <span className="min-w-0 flex-1 truncate text-xs text-ink" title={shortPath(item.path, home)}>{item.name}</span>
-                  <span className="mono text-xs text-soft">{bytes(item.size)}</span>
-                </li>
-              ))}
-            </ul>
+            <VirtualList label="Trash contents" items={trash.items} rowHeight={28} maxHeight={224} keyOf={(i) => i.id} render={(item) => (
+              <div className="flex h-full items-center gap-3 px-5 pl-11">
+                <span className="min-w-0 flex-1 truncate text-xs text-ink" title={shortPath(item.path, home)}>{item.name}</span>
+                <span className="mono text-xs text-soft">{bytes(item.size)}</span>
+              </div>
+            )} />
           )}
         </>
       ) : (

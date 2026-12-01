@@ -4,6 +4,7 @@ import {
   Archive, Box, Clapperboard, Container, CopyMinus, Disc3, Download, Folder, Hammer, Info, Package, Sparkles, Trash2, Weight, Wrench, type LucideIcon,
 } from "lucide-react";
 import { Button, Check, EmptyState, Panel, ScreenHeader, Tag, cx } from "../components/ui";
+import { VirtualList, rowProps } from "../components/ui/interactive";
 import { ageMonths, bytes, count, dateFromSeconds, shortPath } from "../lib/format";
 import { useApp, useStorage } from "../stores";
 import type { HogItem, HogKind } from "../lib/types";
@@ -86,7 +87,7 @@ export function SpaceHogs() {
               <span className="min-w-0">
                 <span className="block truncate text-xs text-soft">{label}</span>
                 <span className="display block text-lg leading-tight text-ink">{bytes(group.bytes)}</span>
-                <span className="mono block text-[10px] text-faint">{count(group.items)} {group.items === 1 ? "item" : "items"}</span>
+                <span className="mono block text-[11px] text-faint">{count(group.items)} {group.items === 1 ? "item" : "items"}</span>
               </span>
             </motion.button>
           );
@@ -96,13 +97,12 @@ export function SpaceHogs() {
       <Panel padded={false} title={kind === "all" ? "All space hogs" : HOG[kind].label}
         aside={kind !== "all" ? <span className="text-xs text-soft">{HOG[kind].note}</span> : undefined}>
         {visible.length === 0 ? <div className="grid h-40 place-items-center text-soft">Nothing large enough was found in the scanned folders.</div> : (
-          <div className="max-h-[520px] overflow-y-auto">
-            {visible.slice(0, 300).map((hog) => {
+          <VirtualList label="Space hogs" items={visible} rowHeight={48} maxHeight={520} keyOf={(h) => h.path} render={(hog) => {
               const Icon = HOG[hog.kind].icon;
               const old = hog.modified > 0 && ageMonths(hog.modified) >= 12;
               return (
-                <div key={hog.path} onClick={() => setDetails(hog)} onContextMenu={itemMenu(hog.path, "hogs", () => setDetails(hog))}
-                  className="row-hover flex h-[46px] items-center gap-3 border-b border-line/40 px-5">
+                <div {...rowProps(() => setDetails(hog), `${hog.name}, ${bytes(hog.size)}`)} onContextMenu={itemMenu(hog.path, "hogs", () => setDetails(hog))}
+                  className="row-hover flex h-full items-center gap-3 border-b border-line/40 px-5">
                   <Check label={`Select ${hog.name}`} checked={selected.has(hog.path)} onChange={(on) => setSelected((s) => {
                     const next = new Set(s);
                     if (on) next.add(hog.path); else next.delete(hog.path);
@@ -111,7 +111,7 @@ export function SpaceHogs() {
                   <Icon size={15} strokeWidth={1.6} className="shrink-0 text-accent" />
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-[13px] text-ink">{hog.name}</div>
-                    <div className="mono truncate text-[10px] text-faint">{shortPath(hog.path, home)}</div>
+                    <div className="mono truncate text-[11px] text-faint">{shortPath(hog.path, home)}</div>
                   </div>
                   {old && <Tag className="border-warn/30 text-warn">Old</Tag>}
                   <span className="w-28 shrink-0 truncate text-xs text-soft">{hog.isDir ? KIND_LABEL.folder : HOG[hog.kind].label}</span>
@@ -124,8 +124,7 @@ export function SpaceHogs() {
                   </div>
                 </div>
               );
-            })}
-          </div>
+            }} />
         )}
         {selected.size > 0 && (
           <div className="flex items-center gap-3 border-t border-line px-5 py-2.5">

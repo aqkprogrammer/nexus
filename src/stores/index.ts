@@ -4,7 +4,7 @@ import type * as T from "../lib/types";
 
 export type Route =
   | "command" | "storage" | "hogs" | "optimize" | "cleaner" | "duplicates"
-  | "performance" | "battery" | "apps" | "ai" | "history" | "settings";
+  | "home" | "changes" | "developer" | "performance" | "battery" | "apps" | "ai" | "history" | "settings";
 
 interface Toast { id: number; tone: "info" | "good" | "warn" | "bad"; title: string; body?: string }
 interface ToastState { toasts: Toast[]; push: (t: Omit<Toast, "id">) => void; dismiss: (id: number) => void }
@@ -43,9 +43,15 @@ interface AppState {
   setSettings: (settings: T.Settings) => void;
 }
 
+const prefersLight = window.matchMedia("(prefers-color-scheme: light)");
+prefersLight.addEventListener("change", () => {
+  const settings = useApp.getState().settings;
+  if (settings) applyAppearance(settings);
+});
+
 function applyAppearance(settings: T.Settings) {
   const root = document.documentElement;
-  root.dataset.theme = settings.theme;
+  root.dataset.theme = settings.theme === "system" ? (prefersLight.matches ? "light" : "nexus") : settings.theme;
   root.dataset.accent = settings.accent;
   root.dataset.motion = settings.animation;
 }
@@ -347,6 +353,12 @@ export async function bootstrap() {
     }
   });
 
+  on<string>("app://navigate", (route) => {
+    useApp.getState().navigate(route as Route);
+    void api.takePendingRoute();
+  });
+  on<T.Alert>("alerts://new", (alert) => toast.warn(alert.title, alert.detail));
+
   const [settings, permissions, overview, sample, history, summary, cleaner, duplicates] = await Promise.all([
     api.getSettings(), api.getPermissions(), api.getOverview(), api.getTelemetry(), api.getHistory(),
     api.getStorageSummary(), api.getCleanerReport(), api.getDuplicateReport(),
@@ -357,4 +369,13 @@ export async function bootstrap() {
   useStorage.setState({ summary });
   if (cleaner) useCleaner.setState({ report: cleaner, selected: defaultSelection(cleaner) });
   useDuplicates.setState({ report: duplicates });
+
+  // The window may be opening onto work that started, or a screen requested, without it.
+  const [pending, scanning, cleaning, matching] = await Promise.all([
+    api.takePendingRoute(), api.jobRunning("storage"), api.jobRunning("cleaner"), api.jobRunning("duplicates"),
+  ]);
+  if (scanning) useStorage.setState({ scanning });
+  if (cleaning) useCleaner.setState({ scanning: cleaning });
+  if (matching) useDuplicates.setState({ scanning: matching });
+  useApp.setState({ route: (pending as Route | null) ?? (settings.mode === "simple" ? "home" : "command") });
 }

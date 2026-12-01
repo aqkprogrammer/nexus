@@ -10,6 +10,16 @@ const KEY: &str = "app";
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub onboarded: bool,
+    /// "simple" shows five screens; "pro" shows everything.
+    pub mode: String,
+    pub keep_running: bool,
+    /// "icon", "space", "cpu" or "off".
+    pub menu_bar: String,
+    pub alert_low_space: bool,
+    pub alert_growth: bool,
+    pub alert_pressure: bool,
+    pub alert_runaway: bool,
+    pub alert_free_percent: u32,
     pub theme: String,
     pub accent: String,
     pub animation: String,
@@ -35,6 +45,15 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             onboarded: false,
+            // People upgrading keep every screen; first run switches new users to simple.
+            mode: "pro".into(),
+            keep_running: true,
+            menu_bar: "icon".into(),
+            alert_low_space: true,
+            alert_growth: true,
+            alert_pressure: true,
+            alert_runaway: true,
+            alert_free_percent: 10,
             theme: "nexus".into(),
             accent: "cyan".into(),
             animation: "full".into(),
@@ -79,6 +98,12 @@ impl Settings {
         }
         if !matches!(self.scan_frequency.as_str(), "manual" | "daily" | "weekly") {
             return Err(NexusError::Invalid("unknown scan frequency".into()));
+        }
+        if !matches!(self.mode.as_str(), "simple" | "pro") || !matches!(self.menu_bar.as_str(), "icon" | "space" | "cpu" | "off") {
+            return Err(NexusError::Invalid("unknown mode or menu bar setting".into()));
+        }
+        if !(1..=50).contains(&self.alert_free_percent) {
+            return Err(NexusError::Invalid("the low space alert must be between 1 and 50 percent".into()));
         }
         if !(1..=3650).contains(&self.retention_days) {
             return Err(NexusError::Invalid("retention must be between 1 and 3650 days".into()));

@@ -1,4 +1,4 @@
-import type { Category, CleanerReport, DuplicateReport, ScanSummary, VolumeSnapshot } from "./types";
+import type { Category, CleanerReport, DuplicateGroup, DuplicateReport, ScanSummary, SnapshotRow, VolumeSnapshot } from "./types";
 
 export interface OptimizationInput {
   volume: VolumeSnapshot | null;
@@ -62,4 +62,27 @@ export function storageSegments(volume: VolumeSnapshot, summary: ScanSummary): S
   const remainder = Math.max(0, volume.used - scanned);
   if (remainder > 0) segments.push({ id: "system", label: "System & unscanned", bytes: remainder });
   return segments;
+}
+
+/** The scan to compare the newest one with: the previous scan, or the closest one at least N days older. */
+export function pickBaseline(list: SnapshotRow[], range: string): SnapshotRow | undefined {
+  if (list.length < 2) return undefined;
+  if (range === "last") return list[1];
+  const cutoff = list[0].takenAt - Number(range) * 86_400_000;
+  return list.slice(1).find((s) => s.takenAt <= cutoff);
+}
+
+/** What removing the selected copies would really free. Mirrors duplicates::freed in Rust. */
+export function freedBy(group: DuplicateGroup, selected: Set<string>): number {
+  const picked = group.files.filter((f) => selected.has(f.path));
+  const counted = new Set<number>();
+  return picked.reduce((sum, file) => {
+    const members = file.family == null ? [file] : group.files.filter((f) => f.family === file.family);
+    if (members.length > 1 && members.every((m) => selected.has(m.path))) {
+      if (counted.has(file.family!)) return sum;
+      counted.add(file.family!);
+      return sum + group.size;
+    }
+    return sum + file.frees;
+  }, 0);
 }
