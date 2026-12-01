@@ -35,6 +35,7 @@ interface AppState {
   settings: T.Settings | null;
   permissions: T.Permissions | null;
   storageFilter: T.Category | null;
+  settingsSection: string;
   navigate: (route: Route) => void;
   toggleSidebar: () => void;
   setPalette: (open: boolean) => void;
@@ -71,6 +72,7 @@ export const useApp = create<AppState>((set, get) => ({
   settings: null,
   permissions: null,
   storageFilter: null,
+  settingsSection: "Appearance",
   navigate: (route) => set({ route, paletteOpen: false }),
   toggleSidebar: () =>
     set((s) => {
@@ -357,6 +359,9 @@ export async function bootstrap() {
     useApp.getState().navigate(route as Route);
     void api.takePendingRoute();
   });
+  on<T.LicenseStatus>("license://changed", (status) => useLicense.setState({ status }));
+  on<string>("update://available", (update) => useLicense.setState({ update }));
+  void api.getLicense().then((status) => useLicense.setState({ status }));
   on<T.Alert>("alerts://new", (alert) => toast.warn(alert.title, alert.detail));
 
   const [settings, permissions, overview, sample, history, summary, cleaner, duplicates] = await Promise.all([
@@ -377,5 +382,9 @@ export async function bootstrap() {
   if (scanning) useStorage.setState({ scanning });
   if (cleaning) useCleaner.setState({ scanning: cleaning });
   if (matching) useDuplicates.setState({ scanning: matching });
+  // A trial can run out while the window stays open.
+  setInterval(() => void api.getLicense().then((status) => useLicense.setState({ status })), 3_600_000);
   useApp.setState({ route: (pending as Route | null) ?? (settings.mode === "simple" ? "home" : "command") });
 }
+
+export const useLicense = create<{ status: T.LicenseStatus | null; update: string | null }>(() => ({ status: null, update: null }));

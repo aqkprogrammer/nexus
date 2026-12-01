@@ -14,7 +14,7 @@ Tauri 2 · Rust · React 19 · TypeScript · SQLite · macOS 13.3+
 | --- | --- |
 | ![Simple Home with one answer](docs/screenshots/home-answer.webp) | ![Command Center](docs/screenshots/02-command-center.webp) |
 
-NEXUS runs entirely on your Mac. There is no account, server or analytics, and file contents never leave the machine. Scanning changes nothing, and nothing is removed without a preview you confirm.
+NEXUS does all its work on your Mac. There is no account or analytics, and file contents never leave the machine. Scanning changes nothing, and nothing is removed without a preview you confirm.
 
 > **About these screenshots:** they use the built-in demo dataset so that no real machine's files or apps are published, which is why each one shows a "mock data" banner. The desktop app itself always shows live readings, and the demo data is excluded from production builds.
 
@@ -285,7 +285,7 @@ flowchart TB
     end
 
     subgraph Core["Rust core"]
-        Commands["commands/: 51 IPC commands"]
+        Commands["commands/: 58 IPC commands"]
         Jobs["jobs.rs: cancellation and bounded worker pool"]
         Telemetry["system/telemetry: 2 second sampler"]
         Scanner["storage/: scanner and explorer"]
@@ -502,6 +502,7 @@ Retention is configurable, and history can be cleared from Settings.
 | Settings and access | `get_settings`, `save_settings`, `approve_root`, `revoke_root`, `get_permissions`, `open_privacy_settings` |
 | Jobs and app | `cancel_job`, `job_running`, `take_pending_route`, `crash_log` |
 | Changes and developer | `list_snapshots`, `compare_snapshots`, `get_developer_report`, `measure_freeable` |
+| License and updates | `get_license`, `activate_license`, `deactivate_license`, `recheck_license`, `open_store`, `check_update`, `install_update` |
 | Alerts and Undo | `list_alerts`, `restore_items` |
 | System | `get_overview`, `get_telemetry`, `get_history`, `get_metric_trends` |
 | Processes | `list_processes`, `terminate_process`, `open_activity_monitor` |
@@ -524,9 +525,10 @@ Retention is configurable, and history can be cleared from Settings.
 | `cleanup://progress` | Items done, current path, bytes processed |
 | `cleanup://reconciled` | Updated scan, cleaner and duplicate results after a cleanup |
 | `alerts://new`, `cleanup://restored`, `app://navigate` | A new alert, a finished Undo, a screen requested from the menu bar |
+| `license://changed`, `update://available`, `update://progress` | License state, a newer version, download progress |
 | `apps://size`, `apps://done` | Size of each application as it is measured |
 
-Errors serialize as `{ kind, message }`. Kinds are `io`, `database`, `serialization`, `safety`, `permission`, `not_found`, `invalid`, `busy`, `unavailable` and `cancelled`.
+Errors serialize as `{ kind, message }`. Kinds are `io`, `database`, `serialization`, `safety`, `permission`, `not_found`, `invalid`, `busy`, `unavailable`, `license` and `cancelled`.
 
 ## Design system
 
@@ -587,7 +589,7 @@ System processes, other users' processes and NEXUS itself can't be ended. Before
 
 ## Privacy and permissions
 
-- **Local-first:** no account, no server, no telemetry, no analytics.
+- **Local-first:** no account, no telemetry, no analytics. The network is used only for signed update checks, which can be turned off, and to activate and confirm a license.
 - **No file contents leave the Mac.** No AI provider is connected.
 - **Network:** the [content security policy](src-tauri/tauri.conf.json) restricts the webview to the app itself and Tauri IPC.
 
@@ -679,7 +681,8 @@ brew upgrade rust
 
 | Layer | Count | Covers |
 | --- | --- | --- |
-| Rust unit tests | 177, plus 1 opt-in | Safety rules, symlink swaps, plan execution, scanner edge cases, duplicates, result updates, health, advisor, migrations |
+| Rust unit tests | 189, plus 1 opt-in | Safety rules, symlink swaps, plan execution, scanner edge cases, duplicates, result updates, health, advisor, migrations |
+| Licensing and updates, real app | 24 checks, 6 disk and network assertions | Trial, keys, refunds, outages, and tampered, wrongly signed and older updates |
 | Frontend unit tests | 31 | Treemap geometry, formatting, scoring, contrast in every theme |
 | End-to-end, real app | 61 checks, 27 disk assertions | The real binary and webview on a disposable disk image, including real cleanups, Stop, Undo, Empty Trash, an uninstall, and running with no window |
 
@@ -795,4 +798,4 @@ nexus/
 
 **Not yet tested:** the Intel build, which compiles but has not been run, and macOS versions other than 27.
 
-**Planned:** an optional LLM provider behind the existing `AdvisorProvider` interface, and licensing and updates, and a signed, notarized release.
+**Planned:** an optional LLM provider behind the existing `AdvisorProvider` interface, and a signed, notarized release. Licensing and updates are built and tested against stand-ins, and need the owner's accounts and keys: see [docs/SELLING.md](docs/SELLING.md).

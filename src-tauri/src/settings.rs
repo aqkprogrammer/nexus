@@ -13,6 +13,7 @@ pub struct Settings {
     /// "simple" shows five screens; "pro" shows everything.
     pub mode: String,
     pub keep_running: bool,
+    pub check_updates: bool,
     /// "icon", "space", "cpu" or "off".
     pub menu_bar: String,
     pub alert_low_space: bool,
@@ -48,6 +49,7 @@ impl Default for Settings {
             // People upgrading keep every screen; first run switches new users to simple.
             mode: "pro".into(),
             keep_running: true,
+            check_updates: true,
             menu_bar: "icon".into(),
             alert_low_space: true,
             alert_growth: true,

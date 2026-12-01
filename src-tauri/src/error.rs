@@ -24,6 +24,9 @@ pub enum NexusError {
     Busy(String),
     #[error("{0}")]
     Unavailable(String),
+    /// Removing files needs a license. Everything else keeps working.
+    #[error("{0}")]
+    License(String),
     #[error("cancelled")]
     Cancelled,
 }
@@ -41,6 +44,7 @@ impl NexusError {
             NexusError::Invalid(_) => "invalid",
             NexusError::Busy(_) => "busy",
             NexusError::Unavailable(_) => "unavailable",
+            NexusError::License(_) => "license",
             NexusError::Cancelled => "cancelled",
         }
     }

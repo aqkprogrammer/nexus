@@ -2,6 +2,7 @@
 //! long jobs return immediately and report through events.
 
 pub mod cleanup;
+pub mod sales;
 pub mod scans;
 pub mod system;
 

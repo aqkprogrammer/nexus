@@ -12,6 +12,9 @@ pub fn start(app: &App) {
     };
     let script = std::fs::read_to_string(path).expect("e2e script must be readable");
     let window = app.get_webview_window("main").expect("main window exists");
+    // Real clicks and keys from whoever is using the Mac must not steer the test, or be taken from them.
+    let _ = window.set_ignore_cursor_events(true);
+    let _ = window.set_focusable(false);
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(3));
         window.eval(&script).expect("e2e script must evaluate");

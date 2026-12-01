@@ -65,6 +65,13 @@ export const api = {
   clearHistory: () => call<void>("clear_history"),
   exportReport: (path: string) => call<void>("export_report", { path }),
 
+  getLicense: () => call<T.LicenseStatus>("get_license"),
+  activateLicense: (key: string) => call<T.LicenseStatus>("activate_license", { key }),
+  deactivateLicense: () => call<T.LicenseStatus>("deactivate_license"),
+  recheckLicense: () => call<T.LicenseStatus>("recheck_license"),
+  openStore: (page: "buy" | "portal") => call<void>("open_store", { page }),
+  checkUpdate: () => call<T.UpdateInfo>("check_update"),
+  installUpdate: () => call<void>("install_update", { confirmed: true }),
   listAlerts: (limit: number) => call<T.Alert[]>("list_alerts", { limit }),
   jobRunning: (kind: string) => call<boolean>("job_running", { kind }),
   takePendingRoute: () => call<string | null>("take_pending_route"),

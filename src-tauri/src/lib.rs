@@ -10,7 +10,9 @@ mod e2e;
 pub mod duplicates;
 pub mod error;
 pub mod jobs;
+pub mod license;
 pub mod plan;
+pub mod product;
 pub mod projects;
 pub mod reconcile;
 pub mod report;
@@ -60,6 +62,14 @@ fn spawn_scheduler(app: tauri::AppHandle) {
         if util::now_ms() - last >= every_ms {
             let _ = scans::begin_storage_scan(&app, &state, true);
         }
+    });
+}
+
+fn spawn_daily(app: tauri::AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(90));
+        commands::sales::daily(&app);
+        std::thread::sleep(Duration::from_secs(3600));
     });
 }
 
@@ -116,6 +126,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![BACKGROUND_ARG]),
@@ -131,7 +142,13 @@ pub fn run() {
             let _ = db.prune(settings.read().retention_days);
             let telemetry = Telemetry::new();
 
+            let mut license = license::License::load(&db);
+            license.touch(util::now_ms());
+            license.save(&db)?;
             let state = AppState {
+                license: Mutex::new(license),
+                license_work: Mutex::new(()),
+                update: Mutex::new(None),
                 db: db.clone(),
                 settings: settings.clone(),
                 telemetry: telemetry.clone(),
@@ -152,6 +169,7 @@ pub fn run() {
             telemetry::spawn(handle.clone(), telemetry, db, settings);
             spawn_scheduler(handle.clone());
             spawn_alerts(handle.clone());
+            spawn_daily(handle.clone());
             tray::build(&handle)?;
             if std::env::args().any(|a| a == BACKGROUND_ARG) && tray::keeps_running(&handle) {
                 let _ = handle.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -173,6 +191,13 @@ pub fn run() {
             commands::job_running,
             commands::take_pending_route,
             commands::crash_log,
+            commands::sales::get_license,
+            commands::sales::activate_license,
+            commands::sales::deactivate_license,
+            commands::sales::recheck_license,
+            commands::sales::open_store,
+            commands::sales::check_update,
+            commands::sales::install_update,
             sys::get_overview,
             sys::get_telemetry,
             sys::get_history,

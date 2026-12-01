@@ -328,6 +328,10 @@ pub fn execute_plan(app: AppHandle, state: State<'_, AppState>, plan_id: u64, co
     if !confirmed {
         return Err(NexusError::Safety("Cleanup requires explicit confirmation.".into()));
     }
+    // Dry runs remove nothing, so they stay free. The preview survives, ready for a license.
+    if state.plans.lock().get(&plan_id).is_some_and(|p| !p.dry_run) {
+        super::sales::ensure_can_clean(&state)?;
+    }
     let plan = state
         .plans
         .lock()

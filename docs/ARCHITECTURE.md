@@ -99,3 +99,9 @@ SQLite lives in the app data folder, with migrations in `src-tauri/migrations` t
 | Vitest | Treemap geometry, formatting, scoring |
 | `e2e/run.sh` | The real binary and webview on a disposable disk image, with disk assertions and on-screen checks for every drawer. Docker uses a stand-in, and guards stop test runs reaching real Docker or Finder's Empty Trash |
 | `examples/probe.rs` | Read-only check of native collectors on real hardware |
+
+## Licensing and updates
+
+`product.rs` holds store and update values fixed at build time. Without them the build is unlocked and contacts nothing. `license.rs` keeps trial and license state in SQLite, and `execute_plan` refuses real removals once neither applies. Scans, dry runs and Undo never check it. Only Polar's explicit `ResourceNotFound` locks a license, so outages and captive portals can't.
+
+Updates go through Tauri's updater, which verifies the signature before replacing the app. They install only after confirmation, never during a cleanup, and only if newer. Release steps are in [SELLING.md](SELLING.md).

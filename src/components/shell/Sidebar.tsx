@@ -4,6 +4,7 @@ import {
   Sparkles, Trash2, Wand2, Weight, type LucideIcon,
 } from "lucide-react";
 import { useApp, useTelemetry, type Route } from "../../stores";
+import { SalesNotice } from "../../features/License";
 import { Ring } from "../viz/gauges";
 import { cx } from "../ui";
 
@@ -127,6 +128,7 @@ export function Sidebar() {
         ))}
       </nav>
 
+      <SalesNotice collapsed={collapsed} />
       <div className="px-2.5 pb-2">
         <button type="button" title={simple ? "Show every screen" : "Show only the essentials"}
           onClick={() => { void update({ mode: simple ? "pro" : "simple" }); navigate(simple ? "command" : "home"); }}

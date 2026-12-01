@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, CircleSlash, FlaskConical, OctagonPause, ShieldCheck, TriangleAlert, X } from "lucide-react";
 import { baseName, bytes, count } from "../../lib/format";
-import { useApp, usePlan } from "../../stores";
+import { useApp, useLicense, usePlan } from "../../stores";
 import type { PlanItem } from "../../lib/types";
 import { Bar, Button, Toggle, cx } from "../ui";
 import { VirtualList, useFocusTrap } from "../ui/interactive";
@@ -45,6 +45,7 @@ function ActionLabel({ item }: { item: PlanItem }) {
 export function PlanDialog() {
   const { plan, stage, progress, result, stopping, setDryRun, execute, stop, close } = usePlan();
   const navigate = useApp((s) => s.navigate);
+  const locked = useLicense((s) => s.status != null && !s.status.canClean);
   const trap = useFocusTrap(plan != null);
   const groups = useMemo(() => {
     const map = new Map<string, PlanItem[]>();
@@ -180,7 +181,9 @@ export function PlanDialog() {
                       </span>
                       <div className="ml-auto flex items-center gap-2">
                         <Button onClick={close}>Cancel</Button>
-                        {runnable > 0 && (
+                        {locked && !plan.dryRun && runnable > 0 ? (
+                          <Button variant="primary" onClick={() => { close(); useApp.setState({ settingsSection: "License", route: "settings" }); }}>Unlock removing files</Button>
+                        ) : runnable > 0 && (
                           <HoldButton danger={permanent && !plan.dryRun} onConfirm={() => void execute()}
                             label={plan.dryRun ? "Hold to run dry run" : permanent ? "Hold to delete" : "Hold to move to Trash"} />
                         )}

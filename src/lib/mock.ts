@@ -20,7 +20,7 @@ export async function mockListen(event: string, handler: (payload: unknown) => v
 const fresh = new URLSearchParams(window.location.search).has("fresh");
 
 let settings: T.Settings = {
-  onboarded: !fresh, mode: "pro", keepRunning: true, menuBar: "icon", alertLowSpace: true, alertGrowth: true,
+  onboarded: !fresh, mode: "pro", keepRunning: true, checkUpdates: true, menuBar: "icon", alertLowSpace: true, alertGrowth: true,
   alertPressure: true, alertRunaway: true, alertFreePercent: 10, theme: "nexus", accent: "cyan", animation: "full", approvedRoots: fresh ? [] : ["/Users/demo", "/Applications"],
   exclusions: ["/Users/demo/Library/CloudStorage"], scanFrequency: "manual", notifications: true, cleanupMode: "trash",
   dryRun: false, tempMinAgeDays: 3, oldFileMonths: 12, recordHistory: true, retentionDays: 180, launchAtLogin: false,
@@ -375,6 +375,10 @@ export async function mockInvoke(command: string, args: Record<string, unknown> 
     ] satisfies T.ScanRow[];
     case "list_cleanup_runs": return [{ id: 1, source: "cleaner", startedAt: Date.now() - 90_000_000, finishedAt: Date.now() - 89_900_000, dryRun: false, mode: "trash", status: "completed", bytesFreed: 0, bytesTrashed: 8.2 * GB, itemsOk: 42, itemsFailed: 0, itemsSkipped: 1, bytesRestored: 0, restorable: 42 }] satisfies T.CleanupRun[];
     case "get_cleanup_items": return [{ path: "/Users/demo/Library/Caches/com.spotify.client", size: 3.8 * GB, action: "trash", outcome: "trashed", detail: null, id: 1, trashedTo: "/Users/demo/.Trash/com.spotify.client", identity: "1:true" }] satisfies T.CleanupLogItem[];
+    case "get_license": case "activate_license": case "deactivate_license": case "recheck_license":
+      return { state: "trial", canClean: true, daysLeft: 11, keyHint: null, canBuy: true, canManage: true } satisfies T.LicenseStatus;
+    case "check_update": return { configured: true, current: "0.1.0", available: "0.2.0", notes: "Faster scans and a new Developer view." } satisfies T.UpdateInfo;
+    case "open_store": case "install_update": return null;
     case "job_running": return false;
     case "take_pending_route": case "crash_log": return null;
     case "list_alerts": return fresh ? [] : [{ id: 1, ts: Date.now() - 7_200_000, kind: "growth", title: "Something is filling your disk", detail: "6.2 GB used in the last hour. Scan to see where it went.", route: "changes" }] satisfies T.Alert[];

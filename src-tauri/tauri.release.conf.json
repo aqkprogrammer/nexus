@@ -1,0 +1,3 @@
+{
+  "bundle": { "createUpdaterArtifacts": true, "macOS": { "entitlements": "entitlements.plist" } }
+}

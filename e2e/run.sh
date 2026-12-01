@@ -8,13 +8,13 @@
 #
 # Usage: e2e/run.sh <path-to-debug-binary> <output-dir>
 set -u
-BIN="$1"; mkdir -p "$2"; OUT="$(cd "$2" && pwd -P)"; ROOT="$(cd "$(dirname "$0")" && pwd)"
+BIN="$1"; mkdir -p "$2"; OUT="$(cd "$2" && pwd -P)" || exit 1; [ -n "$OUT" ] || exit 1; ROOT="$(cd "$(dirname "$0")" && pwd)"
 VOL="$OUT/volume"; IMAGE="$OUT/e2e.sparseimage"; FAKE="$VOL/home"; TRASH="$VOL/.Trashes/$(id -u)"
 
 eject() { hdiutil detach "$VOL" -force -quiet 2>/dev/null; rm -f "$IMAGE"; }
 trap eject EXIT
 eject
-rm -rf "$VOL" "$OUT/shots" "$OUT/docker-calls.log"
+rm -rf "${OUT:?}/volume" "${OUT:?}/shots"; rm -f "${OUT:?}/docker-calls.log"
 mkdir -p "$VOL" "$OUT/shots"
 hdiutil create -quiet -size 12g -type SPARSE -fs APFS -volname NexusE2E "$OUT/e2e" || exit 1
 hdiutil attach -quiet -nobrowse -owners on -mountpoint "$VOL" "$IMAGE" || exit 1

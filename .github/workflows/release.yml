@@ -1,0 +1,68 @@
+name: Release
+# Builds, signs, notarizes and drafts a release when a tag like v1.0.0 is pushed. See docs/SELLING.md.
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: macos-15
+    environment: release
+    env:
+      NEXUS_POLAR_ORG: ${{ vars.NEXUS_POLAR_ORG }}
+      NEXUS_POLAR_BENEFIT: ${{ vars.NEXUS_POLAR_BENEFIT }}
+      NEXUS_BUY_URL: ${{ vars.NEXUS_BUY_URL }}
+      NEXUS_PORTAL_URL: ${{ vars.NEXUS_PORTAL_URL }}
+      NEXUS_UPDATE_URL: ${{ vars.NEXUS_UPDATE_URL }}
+      NEXUS_UPDATE_PUBKEY: ${{ vars.NEXUS_UPDATE_PUBKEY }}
+      RELEASE_REPO: ${{ vars.RELEASE_REPO || github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Refuse to ship an incomplete build
+        env:
+          SECRETS_SET: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_ID != '' && secrets.APPLE_TEAM_ID != '' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD != '' }}
+        run: |
+          for v in NEXUS_POLAR_ORG NEXUS_POLAR_BENEFIT NEXUS_BUY_URL NEXUS_UPDATE_URL NEXUS_UPDATE_PUBKEY; do
+            [ -n "${!v}" ] || { echo "::error::$v is not set"; exit 1; }
+          done
+          [ "$SECRETS_SET" = true ] || { echo "::error::signing secrets are missing"; exit 1; }
+          case "$NEXUS_UPDATE_URL" in https://*) ;; *) echo "::error::updates must use https"; exit 1 ;; esac
+          for f in package.json src-tauri/tauri.conf.json; do
+            [ "v$(jq -r .version "$f")" = "$TAG" ] || { echo "::error::$f version does not match $TAG"; exit 1; }
+          done
+          grep -qx "version = \"${TAG#v}\"" src-tauri/Cargo.toml || { echo "::error::Cargo.toml version does not match $TAG"; exit 1; }
+      - uses: pnpm/action-setup@v4
+        with: { version: 11 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: rustup toolchain install stable --profile minimal -t x86_64-apple-darwin -t aarch64-apple-darwin
+      - run: pnpm install --frozen-lockfile && pnpm test
+      - run: pnpm build && cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Build, sign and notarize
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: pnpm tauri build --target universal-apple-darwin --config src-tauri/tauri.release.conf.json
+      - name: Check the result before publishing
+        run: |
+          cd src-tauri/target/universal-apple-darwin/release/bundle
+          xcrun stapler validate macos/NEXUS.app
+          spctl --assess --type execute --verbose macos/NEXUS.app
+          test "$(lipo -archs macos/NEXUS.app/Contents/MacOS/nexus)" = "x86_64 arm64"
+          mkdir out && cp dmg/*.dmg macos/NEXUS.app.tar.gz out/
+          jq -n --arg v "${TAG#v}" --arg sig "$(cat macos/NEXUS.app.tar.gz.sig)" --arg d "$(date -u +%FT%TZ)" \
+            --arg u "https://github.com/$RELEASE_REPO/releases/download/$TAG/NEXUS.app.tar.gz" \
+            '{version:$v, pub_date:$d, notes:("NEXUS "+$v), platforms:{"darwin-universal":{url:$u, signature:$sig}}}' > out/latest.json
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+        run: gh release create "$TAG" src-tauri/target/universal-apple-darwin/release/bundle/out/* -R "$RELEASE_REPO" --draft --title "NEXUS ${TAG#v}" --notes "NEXUS ${TAG#v}"

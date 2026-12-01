@@ -172,7 +172,7 @@ export interface CleanupRun {
 export interface CleanupLogItem { id: number; trashedTo: string | null; identity: string | null; path: string; size: number; action: string; outcome: string; detail: string | null }
 
 export interface Settings {
-  onboarded: boolean; mode: string; keepRunning: boolean; menuBar: string; alertLowSpace: boolean; alertGrowth: boolean;
+  onboarded: boolean; mode: string; keepRunning: boolean; checkUpdates: boolean; menuBar: string; alertLowSpace: boolean; alertGrowth: boolean;
   alertPressure: boolean; alertRunaway: boolean; alertFreePercent: number; theme: string; accent: string; animation: string; approvedRoots: string[]; exclusions: string[];
   scanFrequency: string; notifications: boolean; cleanupMode: string; dryRun: boolean; tempMinAgeDays: number;
   oldFileMonths: number; recordHistory: boolean; retentionDays: number; launchAtLogin: boolean; aiProvider: string;
@@ -192,5 +192,10 @@ export interface Project { path: string; name: string; lastUsed: number; hasLock
 export interface Simulator { path: string; name: string; runtime: string; size: number }
 export interface DeveloperReport { projects: Project[]; shared: HogItem[]; simulators: Simulator[] }
 export interface RestoreResult { restored: number; bytes: number; failures: { path: string; reason: string }[] }
+export interface LicenseStatus {
+  state: "unlocked" | "licensed" | "trial" | "expired" | "revoked"; canClean: boolean; daysLeft: number; keyHint: string | null;
+  canBuy: boolean; canManage: boolean;
+}
+export interface UpdateInfo { configured: boolean; current: string; available: string | null; notes: string | null }
 export interface Permissions { fullDiskAccess: "granted" | "denied" | "unknown"; home: string; suggestedRoots: string[] }
 export interface NexusErrorPayload { kind: string; message: string }

@@ -6,6 +6,8 @@ import { api, isTauri } from "../lib/ipc";
 import { toast, useApp, useTelemetry } from "../stores";
 import { ConfirmDialog } from "../components/ui/interactive";
 import { addFolder, pickFolder, reveal, useHome, useLoad } from "./shared";
+import { version } from "../../package.json";
+import { LicensePanel, UpdatePanel } from "./License";
 import { shortPath } from "../lib/format";
 
 function Row({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
@@ -35,7 +37,7 @@ const ACCENTS = [
   { id: "magenta", color: "#ff78d0" }, { id: "emerald", color: "#4cf0b4" },
 ];
 
-const SECTIONS = ["Appearance", "Folders", "Scanning", "Notifications", "Cleanup", "Privacy", "Startup", "AI", "About"] as const;
+const SECTIONS = ["Appearance", "Folders", "Scanning", "Notifications", "Cleanup", "Privacy", "Startup", "AI", "License", "About"] as const;
 type Section = (typeof SECTIONS)[number];
 
 function FolderList({ items, onRemove, empty }: { items: string[]; onRemove: (path: string) => void; empty: string }) {
@@ -58,7 +60,8 @@ export function Settings() {
   const update = useApp((s) => s.updateSettings);
   const permissions = useApp((s) => s.permissions);
   const overview = useTelemetry((s) => s.overview);
-  const [section, setSection] = useState<Section>("Appearance");
+  const section = useApp((s) => s.settingsSection) as Section;
+  const setSection = (settingsSection: Section) => useApp.setState({ settingsSection });
   const [confirmClear, setConfirmClear] = useState(false);
   const crash = useLoad(() => api.crashLog(), []).data;
   if (!settings) return null;
@@ -191,7 +194,7 @@ export function Settings() {
             <>
               <div className="mb-3 flex items-start gap-2 rounded-xl border border-line bg-accent/5 p-3 text-xs text-soft">
                 <ShieldCheck size={15} className="shrink-0 text-accent" />
-                NEXUS runs entirely on this Mac. It has no accounts, no analytics and no server. File contents are read only to hash them for duplicate detection.
+                NEXUS runs entirely on this Mac. It has no accounts and no analytics. It contacts the network only to check for updates and, if you buy it, to confirm your license. File contents are read only to hash them for duplicate detection.
               </div>
               <Row label="Full Disk Access" hint="Only needed to measure the Trash and data macOS otherwise hides.">
                 <div className="flex items-center gap-2">
@@ -250,7 +253,9 @@ export function Settings() {
             </>
           )}
 
-          {section === "About" && (
+          {section === "License" && <LicensePanel />}
+
+          {section === "About" && (<>
             <div className="flex items-center gap-5 py-2">
               <div className="grid size-16 place-items-center rounded-2xl border border-accent/30 bg-accent/10">
                 <span className="display text-2xl text-accent">N</span>
@@ -258,10 +263,11 @@ export function Settings() {
               <div>
                 <div className="display text-xl tracking-[0.18em] text-ink">NEXUS</div>
                 <div className="text-soft">Understand. Optimize. Evolve.</div>
-                <div className="mono mt-1 text-xs text-faint">Version 0.1.0 · {overview?.osName} {overview?.osVersion}</div>
+                <div className="mono mt-1 text-xs text-faint">Version {version} · {overview?.osName} {overview?.osVersion}</div>
               </div>
             </div>
-          )}
+            <UpdatePanel />
+            </>)}
         </Panel>
       </div>
     </div>
